@@ -259,7 +259,7 @@ function bindControls() {
 export function initDashboard(opts = {}) {
   initDOM();
 
-  state.data = opts.data || telemetryData;
+  state.data = opts.data || _telemetryData;
   state.totalDuration = state.data[state.data.length - 1]?.time || 540;
   state.events = extractEvents(state.data);
   state.onFrameUpdate = opts.onFrameUpdate || null;
