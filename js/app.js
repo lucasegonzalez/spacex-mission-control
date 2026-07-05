@@ -27,6 +27,9 @@ if (!container) {
     },
   });
 
+  // Auto-play after a short delay (simulate mission start)
+  setTimeout(() => dashboard.play(), 1000);
+
   // Handle window resize for the scene
   function onResize() {
     scene.resize();
