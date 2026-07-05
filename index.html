@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>SpaceX Mission Control</title>
+<link rel="stylesheet" href="styles.css"/>
+</head>
+<body>
+
+<!-- 3D Viewport -->
+<div id="viewport"></div>
+
+<!-- Top Bar: Mission Info (left) -->
+<div id="mission-info">
+  <div class="mission-badge">FALCON 9</div>
+  <div class="mission-name" id="mission-name">Starlink Mission</div>
+  <div class="mission-time" id="mission-time">T+ 00:00:00</div>
+</div>
+
+<!-- Top Right: Telemetry Gauges -->
+<div id="telemetry-panel">
+  <div class="gauge">
+    <div class="gauge-label">ALTITUDE</div>
+    <div class="gauge-value" id="g-altitude"><span class="num">0.0</span> <span class="unit">km</span></div>
+  </div>
+  <div class="gauge-divider"></div>
+  <div class="gauge">
+    <div class="gauge-label">VELOCITY</div>
+    <div class="gauge-value" id="g-velocity"><span class="num">0</span> <span class="unit">m/s</span></div>
+  </div>
+  <div class="gauge-divider"></div>
+  <div class="gauge">
+    <div class="gauge-label">MACH</div>
+    <div class="gauge-value" id="g-mach"><span class="num">0.00</span></div>
+  </div>
+  <div class="gauge-divider"></div>
+  <div class="gauge">
+    <div class="gauge-label">ACCELERATION</div>
+    <div class="gauge-value" id="g-accel"><span class="num">0.00</span> <span class="unit">G</span></div>
+  </div>
+  <div class="gauge-divider"></div>
+  <div class="gauge">
+    <div class="gauge-label">STAGE</div>
+    <div class="gauge-value" id="g-stage"><span class="stage-num">1</span></div>
+  </div>
+</div>
+
+<!-- Event notification (appears center) -->
+<div id="event-notification" class="hidden"></div>
+
+<!-- Bottom: Controls + Timeline -->
+<div id="bottom-bar">
+  <div id="timeline-container">
+    <div id="timeline-track">
+      <div id="timeline-progress"></div>
+      <div id="timeline-events"></div>
+    </div>
+    <div id="timeline-time">T+ 00:00:00 / 08:00</div>
+  </div>
+  <div id="controls">
+    <button id="btn-play" class="ctrl-btn active" title="Play/Pause">▶</button>
+    <button id="btn-reset" class="ctrl-btn" title="Reset">⟲</button>
+    <div class="ctrl-group">
+      <button class="speed-btn active" data-speed="1">1×</button>
+      <button class="speed-btn" data-speed="2">2×</button>
+      <button class="speed-btn" data-speed="5">5×</button>
+      <button class="speed-btn" data-speed="10">10×</button>
+    </div>
+  </div>
+</div>
+
+<!-- Three.js import map -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
