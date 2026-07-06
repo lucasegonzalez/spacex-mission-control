@@ -1,0 +1,1212 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Control de Misión — Telemetría Falcon 9</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#04070D;
+  --panel:#0A101C;
+  --panel2:#0D1524;
+  --line:#1A2436;
+  --ink:#D8E4F2;
+  --dim:#6E7F96;
+  --cyan:#6FD3FF;
+  --amber:#FFB454;
+  --green:#63E6A4;
+  --red:#FF6161;
+  --violet:#A78BFF;
+  --mono:'IBM Plex Mono',monospace;
+  --sans:'IBM Plex Sans',sans-serif;
+  --disp:'Chakra Petch',sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{
+  background:var(--bg);color:var(--ink);font-family:var(--sans);
+  overflow:hidden;font-size:14px;
+}
+button{font-family:var(--disp);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+
+/* ---------- Layout ---------- */
+#app{display:grid;height:100vh;
+  grid-template-rows:52px 1fr auto auto;
+  grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr);
+  grid-template-areas:
+    "top top"
+    "scene side"
+    "timeline timeline"
+    "story story";
+}
+@media (max-width:900px){
+  body{overflow:auto}
+  #app{height:auto;grid-template-columns:1fr;
+    grid-template-areas:"top" "scene" "side" "timeline" "story";}
+  #scenewrap{height:56vh}
+}
+
+/* ---------- Barra superior ---------- */
+#topbar{grid-area:top;display:flex;align-items:center;gap:16px;
+  padding:0 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+#brand{font-family:var(--disp);font-weight:700;letter-spacing:.14em;font-size:13px;color:var(--cyan)}
+#brand small{display:block;font-size:9px;letter-spacing:.3em;color:var(--dim);font-weight:500}
+#missionSel{background:var(--panel2);color:var(--ink);border:1px solid var(--line);
+  font-family:var(--mono);font-size:12px;padding:6px 8px;border-radius:4px;max-width:260px}
+#clock{margin-left:auto;font-family:var(--mono);font-size:22px;font-weight:600;
+  color:var(--green);letter-spacing:.06em;min-width:150px;text-align:right}
+#clock.hold{color:var(--amber)}
+#phase{font-family:var(--disp);font-size:11px;letter-spacing:.2em;color:var(--dim);
+  border:1px solid var(--line);padding:5px 10px;border-radius:3px;white-space:nowrap}
+#phase.live{color:var(--green);border-color:#1f4d38;text-shadow:0 0 12px rgba(99,230,164,.6)}
+
+/* ---------- Escena ---------- */
+#scenewrap{grid-area:scene;position:relative;min-height:0;border-right:1px solid var(--line)}
+@media (max-width:900px){#scenewrap{border-right:none;border-bottom:1px solid var(--line)}}
+#scene{width:100%;height:100%;display:block}
+#callout{position:absolute;top:14px;left:50%;transform:translateX(-50%) translateY(-8px);
+  font-family:var(--disp);font-weight:700;font-size:clamp(18px,3vw,30px);letter-spacing:.25em;
+  color:var(--amber);text-shadow:0 0 24px rgba(255,180,84,.55);opacity:0;pointer-events:none;
+  transition:opacity .35s,transform .35s;text-transform:uppercase;text-align:center;padding:0 10px}
+#callout.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#hudCorner{position:absolute;left:12px;bottom:12px;font-family:var(--mono);font-size:11px;
+  color:var(--dim);line-height:1.7;background:rgba(4,7,13,.55);padding:8px 10px;border:1px solid var(--line);border-radius:4px}
+#hudCorner b{color:var(--cyan);font-weight:600}
+#camLabel{position:absolute;right:12px;top:12px;font-family:var(--mono);font-size:10px;
+  letter-spacing:.2em;color:var(--dim);border:1px solid var(--line);padding:4px 8px;border-radius:3px;
+  background:rgba(4,7,13,.55)}
+#camLabel::before{content:"● ";color:var(--red)}
+
+/* ---------- Panel lateral ---------- */
+#side{grid-area:side;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+#gauges{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.gauge{background:var(--panel);padding:10px 14px}
+.gauge .lbl{font-family:var(--disp);font-size:10px;letter-spacing:.22em;color:var(--dim);text-transform:uppercase}
+.gauge .val{font-family:var(--mono);font-size:clamp(20px,2.2vw,27px);font-weight:600;color:var(--cyan);line-height:1.25}
+.gauge .val small{font-size:12px;color:var(--dim);font-weight:400;margin-left:3px}
+.gauge.warn .val{color:var(--amber)}
+#charts{flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.chartbox{flex:1;position:relative;border-bottom:1px solid var(--line);min-height:70px}
+.chartbox:last-child{border-bottom:none}
+.chartbox canvas{position:absolute;inset:0;width:100%;height:100%}
+.chartbox .ctitle{position:absolute;top:6px;left:10px;font-family:var(--disp);font-size:10px;
+  letter-spacing:.2em;color:var(--dim);text-transform:uppercase;z-index:2}
+.chartbox .cval{position:absolute;top:6px;right:10px;font-family:var(--mono);font-size:11px;z-index:2}
+@media (max-width:900px){#charts{min-height:340px}}
+
+/* ---------- Timeline ---------- */
+#timeline{grid-area:timeline;background:var(--panel);border-top:1px solid var(--line);padding:10px 16px 12px}
+#events{display:flex;align-items:flex-start;position:relative;margin:4px 0 12px}
+#events::before{content:"";position:absolute;top:7px;left:0;right:0;height:2px;background:var(--line)}
+#eventFill{position:absolute;top:7px;left:0;height:2px;background:var(--green);width:0%;transition:width .2s linear;box-shadow:0 0 8px rgba(99,230,164,.6)}
+.ev{flex:1;position:relative;text-align:center;min-width:0}
+.ev .dot{width:14px;height:14px;border-radius:50%;background:var(--panel);border:2px solid var(--dim);margin:0 auto;position:relative;z-index:1;transition:all .3s}
+.ev.done .dot{border-color:var(--green);background:var(--green);box-shadow:0 0 10px rgba(99,230,164,.7)}
+.ev.next .dot{border-color:var(--amber);animation:pulse 1.2s infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,180,84,.5)}50%{box-shadow:0 0 0 7px rgba(255,180,84,0)}}
+.ev .en{font-family:var(--disp);font-size:9px;letter-spacing:.12em;margin-top:6px;color:var(--dim);text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev.done .en{color:var(--ink)}
+.ev .et{font-family:var(--mono);font-size:9px;color:var(--dim)}
+.ev{cursor:pointer;background:none;border:none;padding:0}
+#controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn{background:var(--panel2);border:1px solid var(--line);color:var(--ink);
+  font-size:11px;letter-spacing:.12em;padding:8px 14px;border-radius:4px;font-weight:600;text-transform:uppercase;transition:border-color .2s,color .2s}
+.btn:hover{border-color:var(--cyan);color:var(--cyan)}
+.btn.primary{background:#0E2B1E;border-color:#1f4d38;color:var(--green)}
+.btn.primary:hover{border-color:var(--green)}
+.btn.toggled{border-color:var(--cyan);color:var(--cyan)}
+#scrub{flex:1;min-width:120px;accent-color:var(--green);height:4px}
+#speedLbl{font-family:var(--mono);font-size:11px;color:var(--dim);min-width:26px;text-align:center}
+
+/* ---------- Story ticker ---------- */
+#story{grid-area:story;background:var(--panel2);border-top:1px solid var(--line);
+  padding:10px 16px;display:flex;gap:12px;align-items:flex-start;min-height:58px}
+#story .tag{font-family:var(--disp);font-size:10px;letter-spacing:.25em;color:var(--violet);
+  border:1px solid #2b2450;padding:4px 8px;border-radius:3px;white-space:nowrap;margin-top:2px}
+#storyText{font-size:13.5px;line-height:1.55;color:var(--ink)}
+#storyText b{color:var(--amber)}
+#storyText .stt{font-family:var(--mono);color:var(--green);margin-right:8px;font-size:12px}
+
+/* ---------- Modales ---------- */
+.modal{position:fixed;inset:0;background:rgba(2,4,8,.8);backdrop-filter:blur(4px);
+  display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal.open{display:flex}
+.sheet{background:var(--panel);border:1px solid var(--line);border-radius:8px;
+  max-width:780px;width:100%;max-height:86vh;overflow-y:auto;padding:26px 30px}
+.sheet h2{font-family:var(--disp);letter-spacing:.15em;font-size:16px;color:var(--cyan);text-transform:uppercase;margin-bottom:4px}
+.sheet h3{font-family:var(--disp);font-size:12px;letter-spacing:.18em;color:var(--amber);text-transform:uppercase;margin:20px 0 8px}
+.sheet p{line-height:1.65;color:var(--ink);margin-bottom:10px;font-size:13.5px}
+.sheet .sub{color:var(--dim);font-size:12px;margin-bottom:14px}
+.sheet a{color:var(--cyan)}
+.sheet .close{float:right;background:none;border:1px solid var(--line);color:var(--dim);border-radius:4px;padding:5px 12px;font-size:11px;letter-spacing:.1em}
+.sheet .close:hover{color:var(--ink);border-color:var(--dim)}
+.kgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0}
+.kcard{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:12px}
+.kcard .kv{font-family:var(--mono);font-size:20px;font-weight:600;color:var(--green)}
+.kcard .kl{font-size:11px;color:var(--dim);margin-top:2px;line-height:1.4}
+.srcitem{border-left:2px solid var(--line);padding:6px 0 6px 14px;margin-bottom:10px}
+.srcitem b{font-family:var(--mono);font-size:12.5px;color:var(--cyan)}
+.srcitem p{margin:3px 0 0;font-size:12.5px;color:var(--dim)}
+table.tel{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:12px;margin-top:8px}
+table.tel th{color:var(--dim);text-align:left;font-weight:500;padding:6px 8px;border-bottom:1px solid var(--line);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+table.tel td{padding:6px 8px;border-bottom:1px solid #101827;color:var(--ink)}
+table.tel td:first-child{color:var(--green)}
+
+
+#miniMap{position:absolute;right:12px;bottom:12px;width:230px;height:146px;
+  border:1px solid var(--line);border-radius:5px;background:rgba(4,7,13,.72);display:block}
+@media (max-width:640px){#miniMap{width:160px;height:104px}}
+
+/* ---------- Briefing con mapa ---------- */
+#briefing{position:fixed;inset:0;background:var(--bg);z-index:40;display:none}
+#briefing.open{display:block}
+#mapCanvas{position:absolute;inset:0;width:100%;height:100%}
+#briefCard{position:absolute;top:0;right:0;bottom:0;width:min(420px,92vw);
+  background:linear-gradient(90deg,rgba(4,7,13,0) 0,rgba(4,7,13,.88) 60px,rgba(6,10,18,.96) 100%);
+  padding:28px 26px 22px 76px;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
+#briefCard .bk{font-family:var(--disp);font-size:10px;letter-spacing:.32em;color:var(--amber)}
+#bPhotoWrap{position:relative;border:1px solid var(--line);border-radius:6px;overflow:hidden;
+  aspect-ratio:16/10;background:#0A101C;flex-shrink:0}
+#bPhoto{width:100%;height:100%;object-fit:cover;display:block;filter:saturate(.92)}
+#bPhotoFallback{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 80%,#182742,#04070D);font-size:44px}
+#bCredit{font-family:var(--mono);font-size:9px;color:var(--dim);line-height:1.5}
+#bName{font-family:var(--disp);font-size:21px;font-weight:700;letter-spacing:.04em;color:var(--ink);line-height:1.25}
+#bMeta{font-family:var(--mono);font-size:11px;color:var(--cyan);line-height:1.8}
+#bMeta b{color:var(--green)}
+#bDesc{font-size:13px;line-height:1.6;color:var(--ink)}
+#bFacts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#bFacts .bf{background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:8px 10px}
+#bFacts .bf .v{font-family:var(--mono);font-size:15px;font-weight:600;color:var(--green)}
+#bFacts .bf .l{font-size:9.5px;color:var(--dim);letter-spacing:.05em;margin-top:1px}
+#btnToPad{margin-top:auto;background:#0E2B1E;border:1px solid #1f4d38;color:var(--green);
+  font-size:13px;letter-spacing:.14em;padding:13px;border-radius:5px;font-weight:700;text-transform:uppercase}
+#btnToPad:hover{border-color:var(--green);box-shadow:0 0 18px rgba(99,230,164,.25)}
+#mapSite{position:absolute;left:18px;bottom:16px;font-family:var(--mono);font-size:11px;color:var(--ink);
+  background:rgba(4,7,13,.6);border:1px solid var(--line);padding:9px 12px;border-radius:4px;line-height:1.8}
+#mapSite b{color:var(--green);font-size:12.5px;letter-spacing:.06em}
+#mapSite .co{color:var(--dim)}
+@media (max-width:760px){
+  #briefCard{position:static;width:100%;height:52%;padding:16px;background:var(--panel)}
+  #mapCanvas{height:48%}
+  #briefing{display:none;flex-direction:column}
+  #briefing.open{display:flex}
+  #mapSite{bottom:auto;top:12px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <header id="topbar">
+    <div id="brand">CONTROL DE MISIÓN<small>TELEMETRÍA · FALCON 9</small></div>
+    <select id="missionSel" aria-label="Elegir misión"></select>
+    <button class="btn" id="btnBrief">🗺 Briefing</button>
+    <button class="btn" id="btnAnalysis">📊 Análisis</button>
+    <button class="btn" id="btnSources">🔭 Fuentes</button>
+    <div id="phase">EN ESPERA</div>
+    <div id="clock">T− 00:00:10</div>
+  </header>
+
+  <div id="scenewrap">
+    <canvas id="scene"></canvas>
+    <div id="callout" role="status" aria-live="polite"></div>
+    <div id="camLabel">CÁMARA DE SEGUIMIENTO</div>
+    <div id="hudCorner"></div>
+    <canvas id="miniMap" aria-label="Traza en tierra"></canvas>
+  </div>
+
+  <aside id="side">
+    <div id="gauges">
+      <div class="gauge"><div class="lbl">Altitud</div><div class="val" id="gAlt">0.0<small>km</small></div></div>
+      <div class="gauge"><div class="lbl">Velocidad</div><div class="val" id="gVel">0<small>km/h</small></div></div>
+      <div class="gauge"><div class="lbl">Aceleración</div><div class="val" id="gAcc">1.0<small>g</small></div></div>
+      <div class="gauge" id="gQbox"><div class="lbl">Presión dinámica (q)</div><div class="val" id="gQ">0.0<small>kPa</small></div></div>
+      <div class="gauge"><div class="lbl">Masa del vehículo</div><div class="val" id="gMass">549<small>t</small></div></div>
+      <div class="gauge"><div class="lbl">Distancia recorrida</div><div class="val" id="gRange">0<small>km</small></div></div>
+    </div>
+    <div id="charts">
+      <div class="chartbox"><span class="ctitle">Altitud</span><span class="cval" style="color:var(--cyan)" id="cvAlt"></span><canvas id="chAlt"></canvas></div>
+      <div class="chartbox"><span class="ctitle">Velocidad</span><span class="cval" style="color:var(--green)" id="cvVel"></span><canvas id="chVel"></canvas></div>
+      <div class="chartbox"><span class="ctitle">Presión dinámica · Max-Q</span><span class="cval" style="color:var(--amber)" id="cvQ"></span><canvas id="chQ"></canvas></div>
+      <div class="chartbox"><span class="ctitle">Aceleración (g)</span><span class="cval" style="color:var(--violet)" id="cvAcc"></span><canvas id="chAcc"></canvas></div>
+    </div>
+  </aside>
+
+  <div id="timeline">
+    <div id="events"><div id="eventFill"></div></div>
+    <div id="controls">
+      <button class="btn primary" id="btnLaunch">▶ Iniciar cuenta regresiva</button>
+      <button class="btn" id="btnPause" disabled>⏸ Pausa</button>
+      <button class="btn" id="btnSpeed">⏩ 1×</button>
+      <span id="speedLbl"></span>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Línea de tiempo">
+      <button class="btn" id="btnVoice">🔊 Voz: ON</button>
+      <button class="btn" id="btnStory">📖 Historia: ON</button>
+      <button class="btn" id="btnReset">↺ Reiniciar</button>
+    </div>
+  </div>
+
+  <div id="story">
+    <span class="tag">MODO HISTORIA</span>
+    <div id="storyText"><span class="stt">T−10s</span>Bienvenido a la sala de control. Elegí una misión arriba y presioná <b>Iniciar cuenta regresiva</b>. Cada número que vas a ver en pantalla sale de un modelo físico con parámetros reales del Falcon 9 — y te vamos a contar qué significa cada uno.</div>
+  </div>
+
+</div>
+
+
+<!-- Briefing pre-lanzamiento -->
+<div id="briefing" class="open" role="dialog" aria-label="Briefing de misión">
+  <canvas id="mapCanvas"></canvas>
+  <div id="mapSite"></div>
+  <div id="briefCard">
+    <div class="bk">BRIEFING DE MISIÓN</div>
+    <div id="bPhotoWrap"><img id="bPhoto" alt="Foto real de la misión"><div id="bPhotoFallback">🚀</div></div>
+    <div id="bCredit"></div>
+    <h1 id="bName"></h1>
+    <div id="bMeta"></div>
+    <p id="bDesc"></p>
+    <div id="bFacts"></div>
+    <button id="btnToPad">Ir a la plataforma ▸</button>
+  </div>
+</div>
+
+<!-- Modal análisis -->
+<div class="modal" id="modalAnalysis" role="dialog" aria-modal="true">
+  <div class="sheet">
+    <button class="close" data-close>CERRAR ✕</button>
+    <h2>Análisis de vuelo</h2>
+    <p class="sub" id="anaSub"></p>
+    <div id="anaBody"></div>
+  </div>
+</div>
+
+<!-- Modal fuentes -->
+<div class="modal" id="modalSources" role="dialog" aria-modal="true">
+  <div class="sheet">
+    <button class="close" data-close>CERRAR ✕</button>
+    <h2>¿De dónde salen los datos?</h2>
+    <p class="sub">Todo lo que ves acá se puede reproducir con datos abiertos. Estas son las fuentes reales que usa la comunidad de análisis espacial.</p>
+    <div id="srcBody"></div>
+  </div>
+</div>
+<script>
+/* ============ CONTROL DE MISIÓN — app v2 ============ */
+'use strict';
+
+/* ---------- 1. VEHÍCULOS (parámetros públicos) ---------- */
+const VEHICLES={
+  f9:{label:'Falcon 9 Block 5',
+    s1dry:25600,s1prop:395700,tSL:7607e3,tVac:8227e3,ispSL:283,ispVac:312,gCap1:3.6,
+    s2dry:3900,s2prop:92670,t2:981e3,isp2:348,gCap2:4.0,
+    fairing:1900,area:10.75,throttleQ:0.70,qWin:[44,70],turnT:165,gFloor:25,s2prog:310,
+    vis:{style:'f9',scale:1,body:'#DCE4EE',top:'#EAF0F8',cone:'#F4F7FB'},
+    engTxt:'Nueve motores Merlin',mecoPct:'~30%'},
+  fh:{label:'Falcon Heavy',
+    s1dry:76800,s1prop:1187100,tSL:22819e3,tVac:24681e3,ispSL:283,ispVac:312,gCap1:3.6,
+    s2dry:3900,s2prop:92670,t2:981e3,isp2:348,gCap2:4.0,
+    fairing:1900,area:10.75,throttleQ:0.62,qWin:[36,64],turnT:170,gFloor:25,s2prog:300,
+    vis:{style:'fh',scale:1,body:'#DCE4EE',top:'#EAF0F8',cone:'#F4F7FB'},
+    engTxt:'Veintisiete motores Merlin — tres núcleos de Falcon 9 atados juntos —',mecoPct:'~45%'},
+  electron:{label:'Electron (Rocket Lab)',
+    s1dry:950,s1prop:9250,tSL:224e3,tVac:232e3,ispSL:293,ispVac:311,gCap1:5.5,
+    s2dry:250,s2prop:2050,t2:25.8e3,isp2:343,gCap2:6.5,
+    fairing:44,area:1.13,throttleQ:0.80,qWin:[30,52],turnT:132,gFloor:20,s2prog:330,
+    vis:{style:'electron',scale:0.52,body:'#171B24',top:'#20262F',cone:'#2A313C'},
+    engTxt:'Nueve motores Rutherford — con turbobombas eléctricas, una rareza mundial —',mecoPct:'~33%'}
+};
+
+/* ---------- 2. MISIONES REALES ---------- */
+const CANAVERAL={name:'Cabo Cañaveral · SLC-40',lat:28.56,lon:-80.58,region:'Florida, EE.UU.'};
+const KENNEDY={name:'Centro Espacial Kennedy · LC-39A',lat:28.61,lon:-80.60,region:'Florida, EE.UU.'};
+const VANDENBERG={name:'Base Vandenberg · SLC-4E',lat:34.63,lon:-120.61,region:'California, EE.UU.'};
+const MAHIA={name:'Launch Complex 1 · Península de Māhia',lat:-39.26,lon:177.87,region:'Nueva Zelanda'};
+
+const MISSIONS=[
+ {id:'saocom1b',name:'SAOCOM 1B · CONAE (Argentina)',vehicle:'f9',payload:3130,opts:{rtls:true},
+  site:CANAVERAL,az:172,orbit:'Órbita polar heliosincrónica · 620 km',date:'30 ago 2020',
+  desc:'Satélite radar argentino de observación de la Tierra, construido por INVAP para CONAE. Fue el primer lanzamiento por el corredor polar sur desde Cabo Cañaveral en más de 50 años: la trayectoria bordeó la costa de Florida y sobrevoló Cuba. El booster volvió a aterrizar en tierra firme.',
+  photo:'https://upload.wikimedia.org/wikipedia/commons/thumb/a/aa/45th_Space_Wing_Supports_Successful_Falcon_9_SAOCOM_1B_Launch_02.jpg/900px-45th_Space_Wing_Supports_Successful_Falcon_9_SAOCOM_1B_Launch_02.jpg',photo2:'https://commons.wikimedia.org/wiki/Special:FilePath/45th_Space_Wing_Supports_Successful_Falcon_9_SAOCOM_1B_Launch_02.jpg?width=900',
+  credit:'Foto real del lanzamiento · U.S. Space Force, dominio público, vía Wikimedia Commons'},
+ {id:'starlink',name:'Starlink · lote típico (V2 Mini)',vehicle:'f9',payload:17500,opts:{},
+  site:VANDENBERG,az:190,orbit:'Órbita baja (LEO) · ~530 km',date:'misión recurrente',
+  desc:'Un lote de satélites de internet lanzado hacia el sur sobre el Pacífico. Es la carga más pesada que vuela un Falcon 9: ideal para ver cómo la masa cambia todo el perfil de vuelo.',
+  photo:'https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/SpaceX_Falcon_9_rocket_launches_NASA%27s_TRACERS_mission_from_Vandenberg%2C_California.jpg/900px-SpaceX_Falcon_9_rocket_launches_NASA%27s_TRACERS_mission_from_Vandenberg%2C_California.jpg',photo2:'https://commons.wikimedia.org/wiki/Special:FilePath/SpaceX_Falcon_9_rocket_launches_NASA%27s_TRACERS_mission_from_Vandenberg%2C_California.jpg?width=900',
+  credit:'Falcon 9 despegando de Vandenberg (foto referencial, misión TRACERS) · NASA, dominio público, vía Wikimedia Commons'},
+ {id:'crs',name:'Dragon CRS · carga a la ISS',vehicle:'f9',payload:12500,opts:{},
+  site:CANAVERAL,az:45,orbit:'LEO · encuentro con la ISS · ~420 km · 51,6°',date:'misión recurrente',
+  desc:'Cápsula Dragon con suministros y experimentos para la Estación Espacial Internacional. El lanzamiento apunta al noreste para empatar la inclinación de 51,6° del plano orbital de la ISS.',
+  photo:'https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/CRS-34_Launches_from_Cape_Canaveral_Space_Force_Station_%289695809%29.jpg/900px-CRS-34_Launches_from_Cape_Canaveral_Space_Force_Station_%289695809%29.jpg',photo2:'https://commons.wikimedia.org/wiki/Special:FilePath/CRS-34_Launches_from_Cape_Canaveral_Space_Force_Station_%289695809%29.jpg?width=900',
+  credit:'Foto real de un lanzamiento CRS (misión CRS-34) · U.S. Space Force, dominio público, vía Wikimedia Commons'},
+ {id:'turksat',name:'Türksat 5B · satélite GTO',vehicle:'f9',payload:4500,opts:{targetV:7900},
+  site:CANAVERAL,az:95,orbit:'Transferencia geoestacionaria (GTO)',date:'19 dic 2021',
+  desc:'Satélite de comunicaciones rumbo a órbita geoestacionaria, lanzado hacia el este para aprovechar la rotación terrestre. Carga liviana, mucha energía: fijate cómo la velocidad final es mayor.',
+  photo:'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8c/1st_Range_Operations_Squadron_Cape_Canaveral_Space_Force_Station_support_the_100th_launch_from_the_Eastern_Range_%289409132%29.jpg/900px-1st_Range_Operations_Squadron_Cape_Canaveral_Space_Force_Station_support_the_100th_launch_from_the_Eastern_Range_%289409132%29.jpg',photo2:'https://commons.wikimedia.org/wiki/Special:FilePath/1st_Range_Operations_Squadron_Cape_Canaveral_Space_Force_Station_support_the_100th_launch_from_the_Eastern_Range_%289409132%29.jpg?width=900',
+  credit:'Falcon 9 desde Cabo Cañaveral (foto referencial) · U.S. Space Force, dominio público, vía Wikimedia Commons'},
+ {id:'clipper',name:'Europa Clipper · NASA (Falcon Heavy)',vehicle:'fh',payload:6065,opts:{reserve:0.02,targetV:8300},
+  site:KENNEDY,az:90,orbit:'Trayectoria de escape rumbo a Júpiter',date:'14 oct 2024',
+  desc:'La sonda interplanetaria más grande que lanzó la NASA, rumbo a la luna helada Europa a buscar condiciones para la vida. El Falcon Heavy voló totalmente descartable: los tres núcleos se gastaron para darle a la sonda toda la energía posible.',
+  photo:'https://upload.wikimedia.org/wikipedia/commons/thumb/6/6b/NASA%27s_SpaceX_Europa_Clipper_Launch_%28KSC-20241014-PH-AJN01_0022%29_%28cropped%29.jpg/900px-NASA%27s_SpaceX_Europa_Clipper_Launch_%28KSC-20241014-PH-AJN01_0022%29_%28cropped%29.jpg',photo2:'https://commons.wikimedia.org/wiki/Special:FilePath/NASA%27s_SpaceX_Europa_Clipper_Launch_%28KSC-20241014-PH-AJN01_0022%29_%28cropped%29.jpg?width=900',
+  credit:'Foto real del lanzamiento · NASA/KSC, dominio público, vía Wikimedia Commons'},
+ {id:'capstone',name:'CAPSTONE · NASA (Electron)',vehicle:'electron',payload:320,opts:{reserve:0.02},
+  site:MAHIA,az:120,orbit:'Órbita de aparcamiento LEO → rumbo a la Luna',date:'28 jun 2022',
+  desc:'Un cubesat de 25 kg que probó la órbita lunar de la futura estación Gateway, lanzado desde una península ovejera de Nueva Zelanda por el cohete más chico de esta lista: 18 metros de fibra de carbono con bombas de combustible eléctricas. David contra Goliat, con datos.',
+  photo:'https://upload.wikimedia.org/wikipedia/commons/thumb/7/7d/CAPSTONE-LAUNCH.jpg/900px-CAPSTONE-LAUNCH.jpg',photo2:'https://commons.wikimedia.org/wiki/Special:FilePath/CAPSTONE-LAUNCH.jpg?width=900',
+  credit:'Foto real del lanzamiento · NASA/Rocket Lab, vía Wikimedia Commons'}
+];
+
+/* ---------- 3. FÍSICA ---------- */
+function simulate(payloadKg,opts,V){
+  opts=opts||{};V=V||VEHICLES.f9;
+  const g0=9.80665,R=6371000;
+  const PROP_RESERVE=opts.reserve!==undefined?opts.reserve:(opts.rtls?0.135:0.075);
+  let m=V.s1dry+V.s1prop+V.s2dry+V.s2prop+V.fairing+payloadKg;
+  let s1prop=V.s1prop,s2prop=V.s2prop,x=0,h=0,vx=0,vy=0,t=0;
+  const dt=0.05;
+  let stage=1,fairingOn=true;
+  let mecoT=null,sepT=null,sesT=null,fairT=null,secoT=null,maxQ=0,maxQT=0,machT=null,maxG=0,gammaSES=null;
+  const targetV=opts.targetV||7780;
+  const samples=[];let nextSample=0;
+  const gammaOf=tt=>{if(tt<7)return 90;const p=Math.min(1,(tt-7)/V.turnT);return Math.max(V.gFloor,90*Math.pow(1-p,1.05));};
+  const m0=m;
+  while(t<1400){
+    const rho=h<86000?1.225*Math.exp(-h/8440):0;
+    const v=Math.hypot(vx,vy);
+    const q=0.5*rho*v*v;
+    if(q>maxQ){maxQ=q;maxQT=t;}
+    const a_sound=340*Math.max(.75,Math.exp(-h/60000));
+    const mach=v/a_sound;
+    if(machT===null&&mach>=1&&t>10)machT=t;
+    let T=0,mdot=0,gammaCmd=gammaOf(t);
+    if(stage===1){
+      const pFrac=Math.min(1,rho/1.225);
+      const thrustFull=V.tVac-(V.tVac-V.tSL)*pFrac;
+      const isp=V.ispVac-(V.ispVac-V.ispSL)*pFrac;
+      let throttle=1.0;
+      if(t>V.qWin[0]&&t<V.qWin[1])throttle=V.throttleQ;
+      T=thrustFull*throttle;
+      T=Math.min(T,m*g0*V.gCap1);
+      mdot=T/(isp*g0);
+      s1prop-=mdot*dt;m-=mdot*dt;
+      if(s1prop<=V.s1prop*PROP_RESERVE){stage=2;mecoT=t;sepT=t+3;sesT=t+10.5;m-=(V.s1dry+s1prop);}
+    }else{
+      if(t>=sesT&&s2prop>0&&secoT===null){
+        if(gammaSES===null)gammaSES=gammaOf(sesT);
+        T=Math.min(V.t2,m*g0*V.gCap2);
+        mdot=T/(V.isp2*g0);
+        s2prop-=mdot*dt;m-=mdot*dt;
+        const prog=Math.min(1,(t-sesT)/V.s2prog);
+        gammaCmd=Math.max(0,gammaSES*(1-prog));
+        if(vy<0)gammaCmd=Math.max(gammaCmd,vy<-80?15:9);
+        if(vx>=targetV||s2prop<=0)secoT=t;
+      }else{T=0;if(secoT===null&&t>sesT)secoT=t;gammaCmd=0;}
+      if(fairingOn&&h>105000){fairingOn=false;fairT=t;m-=V.fairing;}
+    }
+    const gRad=Math.PI/180*gammaCmd;
+    const ax_t=T/m*Math.cos(gRad),ay_t=T/m*Math.sin(gRad);
+    let cd=0.32;if(mach>0.85&&mach<1.3)cd=0.55;else if(mach>=1.3)cd=0.30+0.2/Math.max(1,mach);
+    const D=q*cd*V.area;
+    const ax_d=v>0?-D/m*(vx/v):0,ay_d=v>0?-D/m*(vy/v):0;
+    const g=g0*Math.pow(R/(R+h),2)-vx*vx/(R+h);
+    const ax=ax_t+ax_d,ay=ay_t+ay_d-g;
+    const gload=Math.hypot(ax_t+ax_d,ay_t+ay_d)/g0;
+    if(t>1&&gload>maxG&&(mecoT===null||Math.abs(t-mecoT)>1.5))maxG=gload;
+    vx+=ax*dt;vy+=ay*dt;x+=vx*dt;h+=vy*dt;
+    if(h<0){h=0;vy=Math.max(0,vy);}
+    if(t>=nextSample){samples.push({t:+t.toFixed(2),h,v,vx,vy,q,g:gload,m,x,mach,stage,fairingOn,T,gamma:gammaCmd});nextSample+=0.25;}
+    t+=dt;
+    if(secoT!==null&&t>secoT+8)break;
+  }
+  return {samples,maxQ,maxQT,machT,mecoT,sepT,sesT,fairT,secoT,maxG,m0,tEnd:samples[samples.length-1].t};
+}
+
+/* ---------- 4. ESTADO ---------- */
+const S={
+  mission:MISSIONS[0], V:VEHICLES.f9, sim:null, events:[], beats:[],
+  t:-10, playing:false, launched:false, speed:1,
+  voice:true, story:true, trail:[], firedEvents:new Set(), firedBeats:new Set(),
+  shake:0, boosterGhost:null, fairingGhosts:[],
+  reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,
+  briefStart:0
+};
+const $=id=>document.getElementById(id);
+const fmtClock=t=>{const s=Math.abs(t);const mm=String(Math.floor(s/60)).padStart(2,'0'),ss=String(Math.floor(s%60)).padStart(2,'0');return (t<0?'T− 00:':'T+ 00:')+mm+':'+ss;};
+function sampleAt(t){
+  const ss=S.sim.samples;
+  if(t<=0)return {...ss[0],h:0,v:0,q:0,g:1,x:0,m:S.sim.m0,gamma:90,stage:1,fairingOn:true,T:0};
+  const i=Math.min(ss.length-1,Math.max(0,Math.round(t/0.25)));
+  return ss[i];
+}
+
+/* ---------- 5. EVENTOS Y GUION (parametrizado por vehículo) ---------- */
+function buildMission(){
+  const M=S.mission,V=S.V;
+  S.sim=simulate(M.payload,M.opts,V);
+  const sim=S.sim,at=t=>sampleAt(t);
+  S.events=[
+    {t:0,key:'liftoff',name:'Despegue',voice:'¡Despegue!'},
+    {t:sim.machT,key:'mach',name:'Mach 1',voice:'Vehículo supersónico.'},
+    {t:sim.maxQT,key:'maxq',name:'Max-Q',voice:'Máxima presión dinámica.'},
+    {t:sim.mecoT,key:'meco',name:'MECO',voice:'Corte de motores principales.'},
+    {t:sim.sepT,key:'sep',name:'Separación',voice:'Separación de etapas confirmada.'},
+    {t:sim.sesT,key:'ses',name:'SES-1',voice:'Encendido de la segunda etapa.'},
+    {t:sim.fairT,key:'fair',name:'Cofia',voice:'Separación de la cofia.'},
+    {t:sim.secoT,key:'seco',name:'SECO',voice:'Corte de segunda etapa. Inserción nominal.'}
+  ].filter(e=>e.t!==null&&e.t!==undefined);
+
+  const vSeco=at(sim.secoT),vMeco=at(sim.mecoT);
+  const mdot0=V.tSL/((V.ispSL)*9.80665);
+  const tons=Math.round(sim.m0/1000), burnRate=(mdot0/1000).toFixed(1);
+  S.beats=[
+    {t:-10,txt:`<b>${M.name}</b> — ${M.orbit}, desde ${M.site.name}. ${M.desc}`},
+    {t:2,txt:`${V.engTxt} empujan con ${Math.round(V.tSL/1000).toLocaleString('es-AR')} kN. En la plataforma había <b>${tons} toneladas</b> — y ~90% es combustible. Mirá la aceleración: apenas supera 1g. Todo cohete arranca "pesado y lento", y los datos lo muestran mejor que cualquier cámara.`},
+    {t:20,txt:`La curva de velocidad <b>no es una recta</b>. Se curva hacia arriba porque el vehículo quema ~${burnRate} toneladas de combustible por segundo: misma fuerza, menos masa, más aceleración. Es F = m·a contado en vivo.`},
+    {t:Math.max(26,sim.machT-6),txt:`Atención al gráfico ámbar: la <b>presión dinámica</b> q = ½·ρ·v² está subiendo. La velocidad crece (v²)… pero el aire se hace más fino (ρ baja). Dos variables compitiendo: ¿quién gana?`},
+    {t:sim.maxQT+2,txt:`<b>Max-Q</b>: ${(sim.maxQ/1000).toFixed(1)} kPa. El momento de mayor estrés aerodinámico de todo el vuelo. Para sobrevivirlo, el cohete <b>baja la potencia al ~${Math.round(V.throttleQ*100)}%</b> — fijate el valle en la curva de aceleración. A partir de acá, el aire pierde la pelea.`},
+    {t:sim.maxQT+30,txt:`La aceleración trepa hacia los <b>${V.gCap1.toFixed(1)} g</b> y ahí se clava: es el límite estructural, y el motor reduce empuje para respetarlo. El empuje disponible es casi constante, pero el vehículo pierde masa a un ritmo brutal.`},
+    {t:sim.mecoT+4,txt:`<b>MECO</b> a los ${Math.round(sim.mecoT)} s: ${(vMeco.h/1000).toFixed(0)} km de altitud y ${Math.round(vMeco.v*3.6).toLocaleString('es-AR')} km/h. La primera etapa hizo su trabajo (${V.mecoPct} de la velocidad orbital) y se desprende${M.opts.rtls?' — esta vuelve a aterrizar en tierra firme, por eso reservó más combustible':M.id==='clipper'?' — en esta misión los tres núcleos se descartaron: toda la energía fue para la sonda':''}.`},
+    {t:sim.sesT+6,txt:`La segunda etapa enciende su motor de vacío. Dato clave: a esta altura casi <b>no hay aire</b>, así que la tobera puede ser enorme y mucho más eficiente (Isp de ${V.isp2} s contra ${V.ispSL} s a nivel del mar).`},
+    {t:(sim.fairT||sim.sesT+40)+3,txt:`Se abre la <b>cofia</b>: arriba de ~105 km ya no hay atmósfera que dañe a la carga, y soltar esos ${V.fairing.toLocaleString('es-AR')} kg ahorra combustible. Cada kilo a órbita cuesta miles de dólares.`},
+    {t:sim.sesT+90,txt:`El concepto que más confunde: a esta altura <b>la gravedad sigue siendo ~90% de la superficial</b>. Estar en órbita no es escapar de la gravedad: es ir tan rápido de costado que caés… y siempre errás la Tierra. Mirá la altitud casi plana mientras la velocidad no para de subir.`},
+    {t:sim.secoT-30,txt:`Últimos segundos de quemado. La etapa está livianísima y el motor debe <b>limitar el empuje a ${V.gCap2.toFixed(1)} g</b> para no dañar la carga. Otra vez: los datos delatan la ingeniería.`},
+    {t:sim.secoT+3,txt:`<b>SECO${M.id==='clipper'?' — rumbo a Júpiter':M.id==='capstone'?' — órbita de aparcamiento; desde acá, a la Luna':' — inserción orbital'}.</b> ${(vSeco.v/1000).toFixed(2)} km/s: unas ${Math.round(vSeco.v/340)} veces la velocidad del sonido. De ${tons} toneladas iniciales quedan ~${(vSeco.m/1000).toFixed(vSeco.m<10000?1:0)}. Ese cociente es la <b>ecuación del cohete de Tsiolkovsky</b> hecha carne. Abrí el Análisis 📊 para el resumen.`}
+  ].filter(b=>b.t!==null&&!isNaN(b.t)).sort((a,b)=>a.t-b.t);
+}
+
+/* ---------- 6. AUDIO Y VOZ ---------- */
+let AC=null,rumbleGain=null;
+function initAudio(){
+  if(AC)return;
+  try{
+    AC=new (window.AudioContext||window.webkitAudioContext)();
+    const len=2*AC.sampleRate,buf=AC.createBuffer(1,len,AC.sampleRate),d=buf.getChannelData(0);
+    for(let i=0;i<len;i++)d[i]=Math.random()*2-1;
+    const src=AC.createBufferSource();src.buffer=buf;src.loop=true;
+    const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=140;
+    rumbleGain=AC.createGain();rumbleGain.gain.value=0;
+    src.connect(lp).connect(rumbleGain).connect(AC.destination);src.start();
+  }catch(e){}
+}
+function beep(freq,dur){
+  if(!AC)return;
+  const o=AC.createOscillator(),g=AC.createGain();
+  o.frequency.value=freq;o.type='square';
+  g.gain.setValueAtTime(0.06,AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.0001,AC.currentTime+dur);
+  o.connect(g).connect(AC.destination);o.start();o.stop(AC.currentTime+dur);
+}
+function speak(txt){
+  if(!S.voice||!('speechSynthesis'in window))return;
+  const u=new SpeechSynthesisUtterance(txt);
+  u.lang='es-ES';u.rate=1.02;u.pitch=0.9;
+  const v=speechSynthesis.getVoices().find(v=>v.lang.startsWith('es'));
+  if(v)u.voice=v;
+  speechSynthesis.speak(u);
+}
+
+/* ---------- 7. BRIEFING: mapa animado ---------- */
+const WORLD=[[[-45.2,-78],[-43.5,-79.1],[-43.3,-80],[-46.5,-80.6],[-50.5,-81],[-54.2,-80.6],[-51.9,-79.9],[-50.4,-79.2],[-49.3,-78.5],[-48.2,-78],[-45.2,-78]],[[-68.5,-71],[-68.5,-71.8],[-70,-72.3],[-72.4,-72.5],[-73.1,-72.2],[-75,-72.1],[-73.9,-71.3],[-72.1,-71.2],[-71.7,-70.3],[-71.2,-69],[-69.7,-69.3],[-69.1,-70.1],[-68.5,-71]],[[-180,-84.7],[-179.1,-84.1],[-177.1,-84.4],[-176.5,-84.2],[-176.1,-84.1],[-175.8,-84.1],[-173.1,-84.1],[-170,-83.9],[-168.5,-84.2],[-164.2,-84.8],[-158.1,-85.4],[-150.9,-85.3],[-145.9,-85.3],[-142.9,-84.6],[-150.1,-84.3],[-153.6,-83.7],[-153,-82.8],[-152.9,-82],[-155.3,-81.4],[-154.4,-81.2],[-150.6,-81.3],[-147.2,-80.7],[-146.8,-79.9],[-149.5,-79.4],[-153.4,-79.2],[-156,-78.7],[-158.1,-78],[-157.9,-77],[-155.3,-77.2],[-152.9,-77.5],[-150,-77.2],[-147.6,-76.6],[-146.1,-76.1],[-146.2,-75.4],[-144.3,-75.5],[-141.6,-75.1],[-138.9,-75],[-136.4,-74.5],[-134.4,-74.4],[-132.3,-74.3],[-129.6,-74.5],[-126.9,-74.4],[-124,-74.5],[-121.1,-74.5],[-118.7,-74.2],[-116.2,-74.2],[-113.9,-73.7],[-112.9,-74.4],[-111.3,-74.4],[-108.7,-74.9],[-106.1,-75.1],[-103.4,-75],[-100.6,-75.3],[-100.8,-74.5],[-102.5,-74.1],[-103.3,-73.4],[-102.9,-72.8],[-100.3,-72.8],[-98.1,-73.2],[-96.3,-73.6],[-93.7,-73.3],[-91.4,-73.4],[-89.2,-72.6],[-87.3,-73.2],[-85.2,-73.5],[-82.7,-73.6],[-80.7,-73.5],[-79.3,-73.5],[-76.9,-73.6],[-74.9,-73.9],[-72.8,-73.4],[-70.2,-73.1],[-68,-72.8],[-67.1,-72],[-67.6,-71.2],[-68.2,-70.5],[-68.5,-69.7],[-68,-69],[-67.4,-68.2],[-67.7,-67.3],[-66.7,-66.6],[-65.4,-65.9],[-64.2,-65.2],[-63,-64.6],[-61.4,-64.3],[-59.9,-64],[-58.6,-63.4],[-57.2,-63.5],[-58.6,-64.2],[-59.8,-64.2],[-61.3,-64.5],[-62.5,-65.1],[-62.6,-65.9],[-62.8,-66.4],[-64.3,-66.8],[-65.5,-67.6],[-65.3,-68.4],[-64,-68.9],[-62.8,-69.6],[-62.3,-70.4],[-61.5,-71.1],[-61.1,-72.4],[-60.7,-73.2],[-61.4,-74.1],[-63.3,-74.6],[-64.4,-75.3],[-67.2,-75.8],[-69.8,-76.2],[-72.2,-76.7],[-75.6,-76.7],[-76.9,-77.1],[-74.3,-77.6],[-74.8,-78.2],[-77.9,-78.4],[-78,-79.2],[-76.6,-79.9],[-73.2,-80.4],[-70,-81],[-65.7,-81.5],[-61.6,-82],[-58.7,-82.8],[-57,-82.9],[-53.6,-82.3],[-49.8,-81.7],[-44.8,-81.8],[-42.2,-81.7],[-38.2,-81.3],[-34.4,-80.9],[-30.1,-80.6],[-29.3,-80],[-29.7,-79.3],[-33.7,-79.5],[-35.9,-79.1],[-35.3,-78.1],[-32.2,-77.7],[-29.8,-77.1],[-27.5,-76.5],[-25.5,-76.3],[-22.5,-76.1],[-20,-75.7],[-17.5,-75.1],[-15.7,-74.5],[-16.5,-73.9],[-15.4,-73.1],[-13.3,-72.7],[-11.5,-72],[-10.3,-71.3],[-8.6,-71.7],[-7.4,-71.3],[-5.8,-71],[-4.3,-71.5],[-1.8,-71.2],[-0.2,-71.6],[1.9,-71.1],[4.1,-70.9],[6.3,-70.5],[7.7,-69.9],[9.5,-70],[10.8,-70.8],[12.4,-70.2],[14.7,-70],[15.9,-70],[18.2,-69.9],[20.4,-70],[21.9,-70.4],[23.7,-70.5],[26,-70.5],[28.1,-70.3],[30,-69.9],[32,-69.7],[33.3,-68.8],[34.9,-68.7],[36.2,-69.2],[37.9,-69.5],[39.7,-69.5],[40.9,-68.9],[42.9,-68.5],[44.9,-68.1],[46.5,-67.6],[48.3,-67.4],[49.9,-67.1],[50.9,-66.5],[52.6,-66.1],[54.5,-65.8],[56.4,-66],[57.3,-66.7],[58.7,-67.3],[60.6,-67.7],[62.4,-68],[64.1,-67.4],[66,-67.7],[67.9,-67.9],[69.7,-69],[69.6,-69.7],[67.8,-70.3],[69.1,-70.7],[68.4,-71.4],[68.7,-72.2],[71,-72.1],[71.9,-71.3],[73.1,-70.7],[73.9,-69.9],[75.6,-69.7],[77.6,-69.5],[78.4,-68.7],[80.1,-68.1],[81.5,-67.5],[82.8,-67.2],[84.7,-67.2],[86.8,-67.1],[88,-66.2],[88.8,-67],[90.6,-67.2],[92.6,-67.2],[94.2,-67.1],[95.8,-67.4],[97.8,-67.2],[99.7,-67.2],[100.9,-66.6],[102.8,-65.6],[104.2,-66],[106.2,-66.9],[108.1,-67],[110.2,-66.7],[111.7,-66.1],[113.6,-65.9],[114.9,-66.4],[116.7,-66.7],[118.6,-67.2],[120.9,-67.2],[122.3,-66.6],[124.1,-66.6],[126.1,-66.6],[127.9,-66.7],[129.7,-66.6],[131.8,-66.4],[133.9,-66.3],[135,-65.7],[135.7,-65.6],[136.2,-66.4],[137.5,-67],[139.9,-66.9],[142.1,-66.8],[144.4,-66.8],[146.2,-67.2],[146.6,-67.9],[148.8,-68.4],[151.5,-68.7],[153.6,-68.9],[155.2,-68.8],[156.8,-69.4],[159.2,-69.6],[160.8,-70.2],[162.7,-70.7],[164.9,-70.8],[167.3,-70.8],[169.5,-71.2],[171.2,-71.7],[170.6,-72.4],[169.8,-73.2],[168,-73.8],[166.1,-74.4],[165,-75.1],[163.8,-75.9],[163.5,-76.7],[164.1,-77.5],[164.7,-78.2],[167,-78.8],[163.7,-79.1],[160.9,-79.7],[160.3,-80.6],[161.1,-81.3],[162.5,-82.1],[165.1,-82.7],[168.9,-83.3],[172.3,-84],[173.2,-84.4],[178.3,-84.5],[-180,-84.7]],[[-67.8,-53.8],[-65.1,-54.7],[-66.5,-55.2],[-67.3,-55.3],[-69.2,-55.5],[-71,-55.1],[-73.3,-54],[-73.8,-53],[-71.1,-54.1],[-70.3,-52.9],[-68.6,-52.6],[-67.8,-53.8]],[[145.4,-40.8],[146.9,-41],[148.3,-40.9],[148,-42.4],[147.6,-42.9],[146.7,-43.6],[145.4,-42.7],[144.7,-41.2],[145.4,-40.8]],[[173,-40.9],[174,-40.9],[174.2,-41.8],[173.2,-43],[173.1,-43.9],[171.5,-44.2],[170.6,-45.9],[169.3,-46.6],[167.8,-46.3],[166.5,-45.9],[168.3,-44.1],[169.7,-43.6],[171.1,-42.5],[172,-41.5],[172.8,-40.5],[173,-40.9]],[[174.6,-36.2],[175.4,-36.5],[176,-37.6],[177.4,-38],[178.5,-37.7],[178,-39.2],[176.9,-39.4],[176.9,-40.1],[176,-41.3],[175.1,-41.4],[175.2,-40.5],[173.8,-39.5],[174.6,-38.8],[174.7,-37.4],[174.3,-36.5],[173.1,-35.2],[173,-34.5],[174.3,-35.3],[174.6,-36.2]],[[50.1,-13.6],[50.5,-15.2],[50.2,-16],[49.7,-15.7],[49.8,-16.9],[49.4,-18],[48.5,-20.5],[47.5,-23.8],[46.3,-25.2],[44.8,-25.3],[43.8,-24.5],[43.3,-22.8],[43.4,-21.3],[43.9,-20.8],[44.5,-19.4],[44,-18.3],[44.3,-16.9],[44.9,-16.2],[45.9,-15.8],[46.9,-15.2],[48,-14.1],[48.3,-13.8],[48.9,-12.5],[49.5,-12.5],[50.1,-13.6]],[[143.6,-13.8],[144.6,-14.2],[145.4,-15],[145.5,-16.3],[145.9,-16.9],[146.1,-18.3],[147.5,-19.5],[148.8,-20.4],[149.3,-21.3],[150.1,-22.1],[150.7,-22.4],[151.6,-24.1],[152.9,-25.3],[153.2,-26.6],[153.6,-28.1],[153.3,-29.5],[153.1,-30.9],[152.4,-32.6],[151.3,-33.8],[150.7,-35.2],[150.1,-36.4],[150,-37.4],[148.3,-37.8],[146.9,-38.6],[145.5,-38.6],[145,-37.9],[143.6,-38.8],[142.2,-38.4],[140.6,-38],[139.8,-36.6],[139.1,-35.7],[138.4,-35.1],[137.7,-35.1],[137.4,-34.7],[137.9,-33.6],[137,-33.8],[136,-34.9],[135.2,-33.9],[134.1,-32.8],[133,-32],[131.3,-31.5],[128.2,-31.9],[126.1,-32.2],[124.2,-33],[123.7,-33.9],[122.2,-34],[120.6,-33.9],[119.3,-34.5],[118.5,-34.7],[117.3,-35],[115.6,-34.4],[115,-33.6],[115.7,-33.3],[115.8,-32.2],[115.2,-30.6],[115,-29.5],[114.6,-28.5],[114,-27.3],[113.3,-26.1],[113.4,-25.6],[114.2,-26.3],[113.7,-25],[113.4,-24.4],[113.7,-23.6],[113.7,-22.5],[114.2,-22.5],[115.5,-21.5],[116.7,-20.7],[117.4,-20.7],[118.8,-20.3],[119.3,-20],[120.9,-19.7],[121.7,-18.7],[122.3,-17.8],[123,-16.4],[123.9,-17.1],[123.8,-16.1],[124.4,-15.6],[125.2,-14.7],[125.7,-14.2],[126.1,-14.1],[127.1,-13.8],[128.4,-14.9],[129.6,-15],[129.9,-13.6],[130.2,-13.1],[131.2,-12.2],[132.6,-12.1],[131.8,-11.3],[133,-11.4],[134.4,-12],[135.3,-12.2],[136.3,-12],[137,-12.4],[136.3,-13.3],[136.1,-13.7],[135.4,-14.7],[136.3,-15.6],[137.6,-16.2],[138.6,-16.8],[139.3,-17.4],[140.9,-17.4],[141.3,-16.4],[141.7,-15],[141.6,-14.3],[141.7,-12.9],[141.7,-12.4],[142.1,-11.3],[142.5,-10.7],[142.9,-11.8],[143.2,-12.3],[143.6,-13.4],[143.6,-13.8]],[[124.4,-10.1],[123.5,-10.2],[124,-9.3],[125.1,-8.7],[126.6,-8.4],[127.3,-8.4],[125.9,-9.1],[124.4,-10.1]],[[108.6,-6.8],[110.8,-6.5],[113,-7.6],[115.7,-8.4],[113.5,-8.3],[111.5,-8.3],[109.4,-7.7],[108.3,-7.8],[106.3,-6.9],[106.1,-5.9],[108.1,-6.3],[108.6,-6.8]],[[152,-5.5],[151.3,-5.8],[150.2,-6.3],[148.9,-6],[148.4,-5.4],[149.8,-5.5],[150.1,-5],[150.8,-5.5],[151.6,-4.8],[152.1,-4.1],[152.3,-4.9],[152,-5.5]],[[153.1,-4.5],[152.6,-4.2],[152,-3.5],[150.7,-2.7],[151.5,-2.8],[152.2,-3.2],[153,-4],[153.1,-4.5]],[[134.1,-1.2],[135.5,-3.4],[137.4,-1.7],[139.2,-2.1],[141,-2.6],[144.6,-3.9],[145.8,-4.9],[147.6,-6.1],[147,-6.7],[148.1,-8],[149.3,-9.1],[150,-9.7],[150.8,-10.3],[150,-10.7],[148.9,-10.3],[147.1,-9.5],[146,-8.1],[143.9,-7.9],[143.4,-9],[142.1,-9.2],[140.1,-8.3],[138.9,-8.4],[138,-7.6],[138.4,-6.2],[136,-4.5],[133.7,-3.5],[133,-4.1],[132.8,-3.3],[133.1,-2.5],[133.7,-2.2],[131.8,-1.6],[130.5,-0.9],[132.4,-0.4],[134.1,-1.2]],[[125.2,1.4],[123.7,0.2],[121.1,0.4],[120,-0.5],[121.5,-1],[123.3,-1.1],[122.4,-1.5],[122.5,-3.2],[123.2,-4.7],[122.6,-5.6],[122.7,-4.5],[121.5,-4.6],[120.9,-3.6],[120.3,-2.9],[120.4,-5.5],[119.4,-5.4],[119.5,-3.5],[118.8,-2.8],[119.3,-1.4],[120,0.6],[121.7,1],[124.1,0.9],[125.2,1.4]],[[105.8,-5.9],[103.9,-5],[102.2,-3.6],[100.9,-2.1],[99.3,0.2],[98.6,1.8],[97.2,3.3],[95.4,5],[95.9,5.4],[98.4,4.3],[99.7,3.2],[101.7,2.1],[103.1,0.6],[103.4,-0.7],[104.4,-1.1],[104.9,-2.3],[106.1,-3.1],[105.8,-5.9]],[[117.9,1.8],[117.8,0.8],[117.5,-0.8],[116.5,-2.5],[116,-3.7],[114.5,-3.5],[113.3,-3.1],[111.7,-3],[110.2,-2.9],[109.6,-1.3],[109,0.4],[109.7,2],[111.2,1.9],[111.8,2.9],[113.7,3.9],[114.6,4.9],[116.2,6.1],[117.1,6.9],[117.7,6],[119.2,5.4],[118.4,5],[117.9,4.1],[118,2.3],[117.9,1.8]],[[126.4,8.4],[126.5,7.2],[125.8,7.3],[125.7,6],[124.2,6.2],[124.2,7.4],[123.3,7.4],[122.1,6.9],[122.3,8],[123.5,8.7],[124.6,8.5],[125.5,9],[126.2,9.3],[126.4,8.4]],[[125.5,12.2],[125,11.3],[125.3,10.4],[124.8,10.8],[124.3,11.5],[124.9,11.8],[125.2,12.5],[125.5,12.2]],[[121.3,18.5],[122.2,18.5],[122.2,17.8],[122.3,16.3],[121.5,15.1],[122.3,14.2],[124,13.8],[124.2,13],[123.3,13],[122.7,13.2],[121.1,13.6],[120.7,14.3],[120.7,14.8],[120.1,15],[119.9,16.4],[120.4,17.6],[121.3,18.5]],[[-72.6,19.9],[-71.6,19.9],[-70.2,19.6],[-69.8,19.3],[-69.3,19],[-68.3,18.6],[-69.2,18.4],[-70,18.4],[-70.5,18.2],[-71,18.3],[-71.7,17.8],[-72.4,18.2],[-73.5,18.2],[-74.5,18.3],[-73.4,18.5],[-72.3,18.7],[-72.8,19.5],[-73.2,19.9],[-72.6,19.9]],[[-155.5,19.1],[-155.9,19.1],[-156.1,19.7],[-155.9,20],[-155.9,20.3],[-155.4,20.1],[-155.1,19.9],[-154.8,19.5],[-155.5,19.1]],[[-79.7,22.8],[-78.3,22.5],[-77.1,21.7],[-76.2,21.2],[-75.7,20.7],[-74.2,20.3],[-75,19.9],[-76.3,20],[-77.1,20.4],[-78.1,20.7],[-78.7,21.6],[-80.2,21.8],[-81.8,22.2],[-81.8,22.6],[-83.5,22.2],[-84.1,21.9],[-85,21.9],[-84.2,22.6],[-83.3,23],[-82.3,23.2],[-80.6,23.1],[-79.7,22.8]],[[141,37.1],[140.8,35.8],[139,34.7],[135.8,33.5],[135.1,34.6],[132.2,33.9],[132,33.1],[130.7,31],[130.4,32.3],[129.4,33.3],[130.9,34.2],[132.6,35.4],[135.7,35.5],[137.4,36.8],[139.4,38.2],[139.9,40.6],[141.4,41.4],[141.9,39.2],[141,37.1]],[[143.9,44.2],[145.3,44.4],[144.1,43],[141.6,42.7],[140,41.6],[140.3,43.3],[141.7,44.8],[143.1,44.5],[143.9,44.2]],[[-123.5,48.5],[-125.7,48.8],[-126.8,49.5],[-128.1,50],[-128.4,50.8],[-126.7,50.4],[-125.4,49.9],[-123.9,49.1],[-123.5,48.5]],[[-56.1,50.7],[-56.1,50.1],[-55.8,49.6],[-54.5,49.6],[-53.8,48.5],[-53,48.2],[-53.1,46.7],[-54.2,46.8],[-54.2,47.8],[-56,46.9],[-56.3,47.6],[-59.3,47.6],[-58.8,48.3],[-58.4,49.1],[-56.7,51.3],[-55.4,51.6],[-56.1,50.7]],[[143.6,50.7],[143.2,49.3],[143.5,46.8],[142.7,46.7],[141.9,46.8],[141.9,48.9],[142.2,51],[141.7,53.3],[142.2,54.2],[142.9,53.7],[143.2,51.8],[143.6,50.7]],[[-3,58.6],[-3.1,57.7],[-2.2,56.9],[-2.1,55.9],[-0.4,54.5],[0.5,52.9],[1.6,52.1],[1.4,51.3],[-0.8,50.8],[-3,50.7],[-4.5,50.3],[-5.8,50.2],[-3.4,51.4],[-5.3,52],[-4.8,52.8],[-3.1,53.4],[-3.6,54.6],[-5.1,55.1],[-5,55.8],[-5.6,56.3],[-5.8,57.8],[-4.2,58.6],[-3,58.6]],[[-85.2,65.7],[-84.5,65.4],[-82.8,64.8],[-81.6,64],[-80.1,63.7],[-82.5,63.7],[-84.1,63.6],[-85.9,63.6],[-86.4,64],[-85.9,65.7],[-85.2,65.7]],[[-14.5,66.5],[-13.6,65.1],[-17.8,63.7],[-20,63.6],[-21.8,64.4],[-22.2,65.1],[-24.3,65.6],[-22.1,66.4],[-19.1,66.3],[-16.2,66.5],[-14.5,66.5]],[[-180,69],[-174.9,67.2],[-174.3,66.3],[-171.9,66.9],[-170.9,65.5],[-172.6,64.5],[-173.9,64.3],[-176,64.9],[-177.2,65.5],[-178.9,65.7],[-179.9,65.9],[-180,65],[178.7,64.5],[178.3,64.1],[179.4,63],[179.2,62.3],[174.6,61.8],[172.1,60.9],[170.3,59.9],[166.3,59.8],[164.9,59.7],[163.2,59.2],[162.1,57.8],[163.1,56.2],[161.7,55.3],[160.4,54.3],[158.5,53],[156.8,51],[156,53.2],[155.9,56.8],[156.8,57.8],[160.1,59.3],[163.7,61.1],[163.3,62.5],[160.1,60.5],[156.7,61.4],[155,59.1],[151.3,58.8],[149.8,59.7],[145.5,59.3],[139,57.1],[136.7,54.6],[138.2,53.8],[139.9,54.2],[141.4,52.2],[140.5,50],[138.6,47],[136.9,45.1],[134.9,43.4],[132.9,42.8],[130.9,42.6],[130.4,42.3],[129.7,41.6],[129.2,40.7],[128.6,40.2],[127.5,39.8],[127.4,39.2],[128.4,38.6],[129.5,36.8],[129.1,35.1],[127.4,34.5],[126.4,34.9],[126.1,36.7],[126.2,37.7],[125.6,37.8],[125.2,37.9],[124.7,38.1],[125.2,38.7],[125.4,39.4],[124.7,39.7],[122.9,39.6],[121.1,38.9],[121.4,39.8],[121.6,40.9],[119.6,39.9],[118,39.2],[118.1,38.1],[118.9,37.4],[120.8,37.9],[122.4,37.5],[121.1,36.7],[119.7,35.6],[120.2,34.4],[121.2,32.5],[121.9,30.9],[121.5,30.1],[121.9,29],[121.1,28.1],[119.6,25.7],[117.3,23.6],[114.8,22.7],[113.8,22.5],[111.8,21.6],[110.4,20.3],[109.6,21],[108.5,21.7],[106.7,20.7],[105.7,19.1],[107.4,16.7],[108.9,15.3],[109.2,11.7],[107.2,10.4],[105.2,8.6],[105.1,9.9],[103.5,10.6],[102.6,12.2],[100.8,12.6],[100.1,13.4],[99.5,10.8],[99.2,9.2],[100.3,8.3],[101,6.9],[102.1,6.2],[103,5.5],[103.4,4.2],[103.4,3.4],[103.9,2.5],[104.2,1.3],[102.6,2],[101.3,3.3],[100.6,4.8],[100.3,6],[99.7,6.8],[99,7.9],[98.3,7.8],[98.3,9],[98.5,10.7],[98.4,12],[98.1,13.6],[97.6,16.1],[96.5,16.4],[94.8,15.8],[94.5,17.3],[93.5,19.4],[93.1,19.9],[92.1,21.2],[91.8,22.2],[90.5,22.8],[90.3,21.8],[89.7,21.9],[89,22.1],[88.2,21.7],[87,20.7],[85.1,19.5],[83.2,17.7],[82.2,16.6],[80.8,16],[80,15.1],[80.3,13],[79.9,10.4],[78.9,9.5],[78.3,8.9],[77.5,8],[76.1,10.3],[75.4,11.8],[74.6,14],[73.5,16],[72.8,19.2],[72.6,21.4],[70.5,20.9],[69.6,22.5],[68.2,23.7],[67.1,24.7],[64.5,25.2],[61.5,25.1],[58.5,25.6],[57,27],[55.7,27],[53.5,26.8],[51.5,27.9],[50.1,30.1],[48.9,30.3],[48,30],[48.1,29.3],[48.8,27.7],[49.5,27.1],[50.2,26.3],[50.2,25.6],[50.7,25],[50.7,25.5],[51.3,26.1],[51.6,25.2],[51.6,24.2],[51.8,24],[53.4,24.2],[54.7,24.8],[56.1,26.1],[56.5,26.3],[56.3,25.7],[56.8,24.2],[58.1,23.7],[59.2,23],[59.8,22.5],[59.4,21.7],[58.9,21.1],[58,20.5],[57.7,19.7],[57.7,18.9],[56.6,18.6],[56.3,17.9],[55.3,17.6],[54.8,16.9],[53.6,16.7],[52.4,16.4],[52.2,15.6],[49.6,14.7],[48.2,13.9],[47.4,13.6],[45.9,13.3],[45.4,13],[45,12.7],[44.2,12.6],[43.2,13.2],[43.1,14.1],[42.6,15.2],[42.7,15.7],[42.8,16.3],[42.3,17.1],[41.8,17.8],[40.9,19.5],[39.8,20.3],[39,22],[38.5,23.7],[37.5,24.3],[37.2,25.1],[36.6,25.8],[35.6,27.4],[34.6,28.1],[34.8,29],[34.9,29.5],[34.4,28.3],[33.9,27.6],[33.1,28.4],[32.3,29.8],[33.3,27.7],[34.5,25.6],[35.7,23.9],[35.5,23.1],[36.9,22],[37,20.8],[37.5,18.6],[38.4,18],[39.3,15.9],[41.2,14.5],[42.3,13.3],[43.1,12.7],[43.3,12],[43.1,11.5],[43.7,10.9],[44.6,10.4],[46.6,10.8],[48,11.2],[48.9,11.4],[49.7,11.6],[50.7,12],[51.1,11.7],[51,10.6],[50.6,9.2],[49.5,6.8],[47.7,4.2],[45.6,2],[43.1,0.3],[41.8,-1.4],[40.9,-2.1],[40.3,-2.6],[39.8,-3.7],[39.2,-4.7],[38.8,-6.5],[39.5,-7.1],[39.3,-8],[39.5,-9.1],[40.3,-10.3],[40.4,-11.8],[40.6,-14.2],[40.5,-15.4],[39.5,-16.7],[37.4,-17.6],[35.9,-18.8],[34.8,-19.8],[35.2,-21.3],[35.4,-22.1],[35.5,-23.1],[35.6,-23.7],[35,-24.5],[33,-25.4],[32.7,-26.1],[32.8,-26.7],[32.5,-28.3],[31.5,-29.3],[30.9,-29.9],[30.1,-31.1],[28.2,-32.8],[26.4,-33.6],[25.8,-33.9],[24.7,-34],[23,-33.9],[21.5,-34.3],[20.1,-34.8],[19.2,-34.5],[18.4,-34],[18.2,-33.9],[17.9,-32.6],[18.2,-31.7],[17.1,-29.9],[16.3,-28.6],[15.2,-27.1],[14.7,-25.4],[14.4,-22.7],[13.9,-21.7],[12.8,-19.7],[11.8,-18.1],[11.6,-16.7],[12.1,-14.9],[12.5,-13.5],[13.3,-12.5],[13.7,-11.3],[13.4,-10.4],[12.9,-9.2],[13.2,-8.6],[12.7,-6.9],[12.3,-6.1],[11.9,-5],[10.1,-3],[8.8,-1.1],[9,-0.5],[9.5,1],[9.6,2.3],[9.4,3.7],[8.7,4.4],[8.5,4.8],[7.1,4.5],[5.9,4.3],[5,5.6],[3.6,6.3],[1.9,6.1],[-0.5,5.3],[-2,4.7],[-3.3,5],[-4.6,5.2],[-6.5,4.7],[-7.7,4.4],[-9,4.8],[-10.8,6.1],[-11.7,6.9],[-12.9,7.8],[-13.2,8.9],[-14.1,9.9],[-14.6,10.2],[-14.8,10.9],[-15.7,11.5],[-16.3,11.8],[-16.6,12.2],[-16.8,13.2],[-17.1,14.4],[-17.2,14.9],[-16.5,16.1],[-16.3,17.2],[-16.3,19.1],[-16.3,20.1],[-17.1,21],[-17,21.9],[-16.3,22.7],[-16,23.7],[-15.1,24.5],[-14.8,25.6],[-13.8,26.6],[-12.6,28],[-10.9,28.8],[-9.6,29.9],[-9.4,32],[-8.7,33.2],[-6.9,34.1],[-5.9,35.8],[-4.6,35.3],[-2.6,35.2],[-1.2,35.7],[0.5,36.3],[3.2,36.8],[5.3,36.7],[7.3,37.1],[8.4,36.9],[10.2,37.2],[11,37.1],[10.6,36.4],[10.9,35.7],[10.2,34.3],[10.9,33.8],[11.5,33.1],[13.1,32.9],[15.2,32.3],[16.6,31.2],[19.1,30.3],[20.1,31],[20.1,32.2],[21.5,32.8],[23.2,32.2],[23.9,32],[25.2,31.6],[27.5,31.3],[28.9,30.9],[30.1,31.5],[31.7,31.4],[32.2,31.3],[33.8,31],[34.6,31.5],[34.8,32.1],[35.1,33.1],[35.5,33.9],[36,34.6],[36.1,35.8],[36.2,36.7],[34.7,36.8],[32.5,36.1],[30.6,36.7],[29.7,36.1],[27.6,36.7],[26.3,38.2],[26.2,39.5],[28.8,40.5],[31.1,41.1],[33.5,42],[36.9,41.3],[39.5,41.1],[41.6,41.5],[41.5,42.6],[40.3,43.1],[38.7,44.3],[36.7,45.2],[38.2,46.2],[39.1,47],[38.2,47.1],[36.8,46.7],[35,46.3],[35.5,45.4],[36.3,45.1],[33.9,44.4],[33.5,45],[32.6,45.5],[33.3,46.1],[31.7,46.7],[30.4,46],[29.6,45],[28.8,44.9],[28,43.3],[28,42],[29,41.3],[27.6,41],[26.4,40.2],[26.1,40.8],[24.9,40.9],[24.4,40.1],[23.3,40],[22.6,40.3],[23.4,39.2],[23.5,38.5],[24,37.7],[23.4,37.4],[23.2,36.4],[21.7,36.8],[21.1,38.3],[20.2,39.3],[20,39.7],[19.4,40.3],[19.4,41.4],[19.4,41.9],[18.9,42.3],[17.5,42.8],[16,43.5],[15.4,44.3],[14.9,45.1],[14,44.8],[13.7,45.5],[13.9,45.6],[12.3,45.4],[12.3,44.6],[13.5,43.6],[15.1,42],[16.2,41.7],[16.8,41.2],[18.4,40.4],[18.3,39.8],[16.9,40.4],[17.2,39.4],[16.6,38.8],[15.7,37.9],[15.9,38.8],[15.7,39.5],[15,40.2],[14.1,40.8],[12.9,41.3],[11.2,42.4],[10.2,43.9],[8.9,44.4],[7.8,43.8],[6.5,43.1],[3.1,43.1],[3,41.9],[0.8,41],[0.1,40.1],[0.1,38.7],[-0.7,37.6],[-2.1,36.7],[-4.4,36.7],[-5.4,35.9],[-6.2,36.4],[-7.5,37.1],[-8.4,37],[-8.7,37.7],[-9.3,38.4],[-9.4,39.4],[-9,40.2],[-8.8,41.2],[-9,41.9],[-9.4,43],[-6.8,43.6],[-4.3,43.4],[-1.9,43.4],[-1.2,46],[-3,47.6],[-4.6,48.7],[-1.6,48.6],[-1,49.3],[1.6,50.9],[3.3,51.3],[4.7,53.1],[6.9,53.5],[7.9,53.7],[8.8,54],[8.5,55],[8.1,56.5],[8.5,57.1],[9.8,57.4],[10.5,57.2],[10.4,56.6],[10.7,56.1],[9.6,55.5],[9.9,54.6],[10.9,54],[12.5,54.5],[14.1,53.8],[16.4,54.5],[18.6,54.7],[19.7,54.4],[21.3,55.2],[21.1,56.8],[22.5,57.8],[24.1,57],[24.4,58.4],[23.4,58.6],[24.6,59.5],[26.9,59.4],[29.1,60],[26.3,60.4],[22.9,59.8],[21.3,60.7],[21.1,62.6],[22.4,63.8],[25.4,65.1],[23.9,66],[21.2,65],[19.8,63.6],[17.1,61.3],[18.8,60.1],[16.8,58.7],[15.9,56.1],[14.1,55.4],[12.6,56.3],[11,58.9],[8.4,58.3],[5.7,58.6],[5,62],[8.6,63.5],[12.4,65.9],[16.4,68.6],[21.4,70.3],[24.5,71],[28.2,71.2],[30,70.2],[32.1,69.9],[36.5,69.1],[41.1,67.5],[40,66.3],[33.9,66.8],[34.8,65.9],[36.2,64.1],[37.1,64.3],[37.2,65.1],[40.4,64.8],[42.1,66.5],[44,66.1],[43.7,67.4],[43.5,68.6],[46.8,67.7],[45.6,67],[47.9,66.9],[50.2,68],[54.5,68.8],[54.7,68.1],[57.3,68.5],[59.9,68.3],[60,69.5],[63.5,69.5],[68.5,68.1],[68.2,69.1],[66.9,69.5],[66.7,70.7],[68.5,71.9],[69.9,73],[72.8,72.2],[72.5,71.1],[72.6,69],[73.2,67.7],[72.4,66.2],[73.9,66.8],[75.1,67.8],[74.9,69],[73.6,69.6],[73.1,71.4],[74.7,72.8],[75.7,72.3],[76.4,71.2],[77.6,72.3],[81.5,71.7],[80.5,73.6],[84.7,73.8],[86,74.5],[88.3,75.1],[92.9,75.8],[95.9,76.1],[98.9,76.4],[101,76.9],[104.4,77.7],[104.7,77.1],[107.2,76.5],[111.1,76.7],[114.1,75.8],[112.8,75],[109.4,74.2],[112.1,73.8],[113.5,73.3],[115.6,73.8],[119,73.1],[123.3,73.7],[127,73.6],[129.1,72.4],[129.7,71.2],[132.3,71.8],[135.6,71.7],[138.2,71.6],[139.1,72.4],[149.5,72.2],[153,70.8],[159,70.9],[159.7,69.7],[162.3,69.6],[165.9,69.5],[169.6,68.7],[170,69.7],[173.6,69.8],[178.6,69.4],[-180,69]],[[49.1,41.3],[50.1,40.5],[49.6,40.2],[49.2,39],[48.9,38.3],[50.1,37.4],[52.3,36.7],[53.9,37.2],[53.9,39],[53.4,40],[52.9,40.9],[54.7,41],[53.7,42.1],[52.8,41.1],[52.4,42],[52.5,42.8],[50.9,44],[50.3,44.6],[51.3,45.2],[53,45.3],[53,46.9],[51.2,47],[49.1,46.4],[47.7,45.6],[47.6,43.7],[48.6,41.8],[49.1,41.3]],[[-90.5,69.5],[-89.2,69.3],[-88.3,67.9],[-86.3,67.9],[-85.5,69.9],[-82.6,69.7],[-81.2,68.7],[-81.3,67.6],[-83.3,66.4],[-85.8,66.6],[-87,65.2],[-88.5,64.1],[-90.7,63.6],[-91.9,62.8],[-94.2,60.9],[-94.7,58.9],[-92.8,57.8],[-90.9,57.3],[-88,56.5],[-86.1,55.7],[-83.4,55.2],[-82.4,54.3],[-81.4,52.2],[-79.1,51.5],[-79.1,54.1],[-78.2,55.1],[-76.5,56.5],[-77.3,58.1],[-77.3,59.9],[-78.1,62.3],[-75.7,62.3],[-73.8,62.4],[-71.7,61.5],[-69.6,61.1],[-69.3,59],[-67.7,58.2],[-65.2,59.9],[-63.8,59.4],[-61.4,57],[-60.5,55.8],[-58,54.9],[-56.9,53.8],[-55.8,53.3],[-56.4,51.8],[-58.8,51.1],[-61.7,50.1],[-65.4,50.3],[-67.2,49.5],[-70,47.7],[-70.3,47],[-66.6,49.1],[-64.2,48.7],[-64.8,47],[-63.2,45.7],[-60.5,47],[-59.8,45.9],[-63.3,44.7],[-65.4,43.5],[-66.2,44.5],[-66,45.3],[-67,44.8],[-69.1,44],[-70.7,43],[-70.8,42.3],[-70.1,41.8],[-69.9,41.9],[-70.6,41.5],[-71.9,41.3],[-72.9,41.2],[-72.2,41.1],[-73.3,40.6],[-74,40.8],[-74,40.4],[-74.9,38.9],[-75.2,39.2],[-75.3,39],[-75.1,38.4],[-75.9,37.2],[-75.7,37.9],[-76.4,39.1],[-76.3,38.1],[-76.3,37.9],[-76,36.9],[-75.7,35.6],[-77.4,34.5],[-78.6,33.9],[-79.2,33.2],[-80.9,32],[-81.5,30.7],[-81,29.2],[-80.5,28],[-80.1,26.2],[-80.4,25.2],[-81.2,25.2],[-81.7,25.9],[-82.7,27.5],[-82.7,28.6],[-83.7,29.9],[-85.1,29.6],[-85.8,30.2],[-87.5,30.3],[-89.2,30.3],[-89.4,29.9],[-89.2,29.3],[-89.8,29.3],[-90.9,29.1],[-92.5,29.6],[-93.8,29.7],[-95.6,28.7],[-97.1,27.8],[-97.4,26.7],[-97.1,25.9],[-97.1,25.9],[-97.7,24.3],[-97.9,22.4],[-97.4,21.4],[-96.5,19.9],[-95.9,18.8],[-94.4,18.1],[-92.8,18.5],[-91.4,18.9],[-90.5,19.9],[-90.3,21],[-88.5,21.5],[-87.1,21.5],[-86.8,20.8],[-87.6,19.6],[-87.6,19],[-88.1,18.5],[-88.3,18.4],[-88.1,18.1],[-88.2,17.5],[-88.2,17],[-88.6,16.3],[-88.9,15.9],[-88.5,15.9],[-88.1,15.7],[-87.6,15.9],[-87.4,15.8],[-86.4,15.8],[-86,16],[-85.4,15.9],[-85,16],[-84.4,15.8],[-83.8,15.4],[-83.1,15],[-83.3,14.7],[-83.4,14],[-83.6,13.1],[-83.5,12.4],[-83.7,11.9],[-83.9,11.4],[-83.7,10.9],[-83,10],[-82.2,9.2],[-81.8,9],[-81.4,8.8],[-80.5,9.1],[-79.6,9.6],[-79.1,9.5],[-78.1,9.2],[-77.4,8.7],[-76.1,9.3],[-75.7,9.8],[-74.9,11.1],[-74.2,11.3],[-72.6,11.7],[-71.8,12.4],[-71.1,12.1],[-71.4,11.5],[-71.6,11],[-72.1,9.9],[-71.3,9.1],[-71.4,10.2],[-70.2,11.4],[-69.9,12.2],[-68.9,11.4],[-68.2,10.6],[-66.2,10.6],[-64.9,10.1],[-64.3,10.6],[-61.9,10.7],[-62.4,9.9],[-60.8,9.4],[-60.2,8.6],[-59.1,8],[-58.5,6.8],[-57.5,6.3],[-55.9,5.8],[-55,6],[-53.6,5.6],[-51.8,4.6],[-51.3,4.2],[-50.5,1.9],[-49.9,1],[-50.4,-0.1],[-48.6,-1.2],[-46.6,-0.9],[-44.4,-2.1],[-43.4,-2.4],[-40,-2.9],[-37.2,-4.8],[-35.6,-5.1],[-34.9,-6.7],[-35.1,-9],[-37,-11],[-38.4,-13],[-39,-13.8],[-39.2,-17.2],[-39.6,-18.3],[-40.8,-20.9],[-41.8,-22.4],[-43.1,-23],[-45.4,-23.8],[-47.6,-24.9],[-48.6,-26.6],[-48.7,-28.2],[-49.6,-29.2],[-51.6,-31.8],[-52.7,-33.2],[-53.8,-34.4],[-55.7,-34.8],[-57.1,-34.4],[-58.4,-33.9],[-57.2,-35.3],[-56.7,-36.4],[-57.7,-38.2],[-61.2,-38.9],[-62.1,-39.4],[-62.1,-40.7],[-63.8,-41.2],[-65.1,-41.1],[-64.3,-42.4],[-63.5,-42.6],[-65.2,-43.5],[-65.6,-45],[-67.3,-45.6],[-66.6,-47],[-66,-48.1],[-67.8,-49.9],[-69.1,-50.7],[-68.2,-52.4],[-69.5,-52.3],[-70.8,-52.9],[-71.4,-53.9],[-73.7,-52.8],[-75.3,-51.6],[-75.5,-50.4],[-75.2,-47.7],[-75.6,-46.6],[-74.4,-44.1],[-72.7,-42.4],[-73.7,-43.4],[-74,-41.8],[-73.2,-39.3],[-73.6,-37.2],[-72.6,-35.5],[-71.4,-32.4],[-71.4,-30.1],[-70.9,-27.6],[-70.4,-23.6],[-70.2,-19.8],[-71.4,-17.8],[-73.4,-16.4],[-76,-14.6],[-76.3,-13.5],[-78.1,-10.4],[-79.4,-7.9],[-80.5,-6.5],[-80.9,-5.7],[-81.1,-4],[-79.8,-2.7],[-80.4,-2.7],[-80.8,-2],[-80.6,-0.9],[-80,0.4],[-79.5,1],[-79,1.7],[-78.7,2.3],[-77.9,2.7],[-77.1,3.8],[-77.3,4.7],[-77.3,5.8],[-77.9,7.2],[-78.4,8.1],[-78.4,8.4],[-79.1,9],[-79.8,8.6],[-80.4,8.3],[-80,7.5],[-80.4,7.3],[-81.1,7.8],[-81.5,7.7],[-82.1,8.2],[-82.8,8.3],[-83,8.2],[-83.7,8.7],[-83.6,9.1],[-84.3,9.5],[-84.7,9.9],[-84.9,9.8],[-85.3,9.8],[-85.8,10.1],[-85.7,10.8],[-85.7,11.1],[-86.5,11.8],[-87.2,12.5],[-87.6,13.1],[-87.3,13],[-87.8,13.4],[-88.5,13.2],[-89.3,13.5],[-90.1,13.7],[-91.2,13.9],[-92.2,14.5],[-93.9,15.9],[-95.3,16.1],[-96.6,15.7],[-98,16.1],[-99.7,16.7],[-101.7,17.6],[-102.5,18],[-103.9,18.7],[-105.5,19.9],[-105.4,20.5],[-105.3,21.1],[-105.6,21.9],[-106,22.8],[-107.9,24.5],[-109.3,25.6],[-109.3,26.4],[-110.4,27.2],[-111.2,27.9],[-112.2,29],[-112.8,30],[-113.1,31.2],[-114.2,31.5],[-114.9,31.4],[-114.7,30.2],[-113.6,29.1],[-113.3,28.8],[-113,28.4],[-112.5,27.5],[-111.6,26.7],[-111,25.3],[-110.7,24.3],[-109.8,23.8],[-109.4,23.2],[-110,22.8],[-111,24],[-112.2,24.7],[-112.3,26],[-113.5,26.8],[-113.8,26.9],[-115.1,27.7],[-114.6,27.7],[-114.2,28.6],[-115.5,29.6],[-116.3,30.8],[-117.1,32.5],[-117.9,33.6],[-118.5,34],[-119.4,34.3],[-120.6,34.6],[-121.7,36.2],[-122.5,37.8],[-123.7,39],[-124.4,40.3],[-124.2,42],[-124.1,43.7],[-124.1,46.9],[-124.7,48.2],[-123.1,48],[-122.3,47.4],[-122.8,49],[-124.9,50],[-127.4,50.8],[-127.8,52.3],[-129.3,53.6],[-130.5,54.8],[-132,55.5],[-133.5,57.2],[-135,58.2],[-137.8,58.5],[-140.8,59.7],[-144,60],[-147.1,60.9],[-148,60],[-149.7,59.7],[-151.7,59.2],[-151.4,60.7],[-150.6,61.3],[-152.6,60.1],[-153.3,58.9],[-155.3,57.7],[-156.6,57],[-158.4,56],[-160.3,55.6],[-162.2,55],[-164.8,54.4],[-163.8,55],[-161.8,55.9],[-160.1,56.4],[-158.5,57.2],[-157.6,58.3],[-158.2,58.6],[-159.1,58.4],[-160,58.6],[-161.4,58.7],[-162.1,59.3],[-162.5,60],[-164.7,60.3],[-165.4,61.1],[-165.7,62.1],[-164.6,63.1],[-163.1,63.1],[-161.5,63.5],[-161,64.2],[-160.8,64.8],[-162.5,64.6],[-163.5,64.6],[-166.4,64.7],[-168.1,65.7],[-164.5,66.6],[-163.8,66.1],[-162.5,66.7],[-164.4,67.6],[-166.8,68.4],[-164.4,68.9],[-162.9,69.9],[-160.9,70.4],[-158.1,70.8],[-155.1,71.1],[-153.9,70.9],[-152.3,70.6],[-149.7,70.5],[-145.7,70.1],[-143.6,70.2],[-141,69.7],[-137.5,69],[-135.6,69.3],[-132.9,69.5],[-129.8,70.2],[-128.4,70],[-127.4,70.4],[-124.4,70.2],[-123.1,69.6],[-121.5,69.8],[-117.6,69],[-115.2,68.9],[-115.3,67.9],[-110.8,67.8],[-108.9,67.4],[-108.8,68.3],[-107,68.7],[-105.3,68.6],[-103.2,68.1],[-99.9,67.8],[-98.6,68.4],[-96.1,68.2],[-95.5,68.1],[-94.2,69.1],[-96.5,70.1],[-95.2,71.9],[-92.9,71.3],[-92.4,69.7],[-90.5,69.5]],[[-114.2,73.1],[-112.4,73],[-109.9,73],[-108.2,71.7],[-108.4,73.1],[-106.5,73.1],[-104.8,71.7],[-102.8,70.5],[-101.1,69.6],[-102.1,69.1],[-104.2,68.9],[-107.1,69.1],[-112,68.6],[-113.9,69],[-116.1,69.2],[-116.7,70.1],[-113.7,70.2],[-114.3,70.6],[-117.9,70.5],[-116.1,71.3],[-119.4,71.6],[-117.9,72.7],[-114.2,73.1]],[[-86.6,73.2],[-84.9,73.3],[-80.6,72.7],[-78.8,72.4],[-75.6,72.2],[-74.1,71.3],[-71.2,70.9],[-67.9,70.1],[-68.8,68.7],[-64.9,67.8],[-61.9,66.9],[-63.9,65],[-66.7,66.4],[-68.1,65.7],[-65.7,64.6],[-64.7,63.4],[-66.3,62.9],[-67.4,62.9],[-66.2,61.9],[-71,62.9],[-71.9,63.7],[-74.8,64.7],[-77.7,64.2],[-77.9,65.3],[-74,65.5],[-73.9,66.3],[-72.9,67.7],[-74.8,68.6],[-76.2,69.1],[-78.2,69.8],[-79.5,69.9],[-84.9,70],[-88.7,70.4],[-88.5,71.2],[-90.2,72.2],[-88.4,73.5],[-86.6,73.2]],[[-100.4,73.8],[-97.4,73.8],[-98.1,73],[-96.7,71.7],[-99.3,71.4],[-102.5,72.5],[-100.4,72.7],[-100.4,73.8]],[[-120.5,71.4],[-123.6,71.3],[-125.6,72.2],[-123.9,73.7],[-121.5,74.4],[-117.6,74.2],[-115.5,73.5],[-119.2,72.5],[-120.5,71.4]],[[-108.2,76.2],[-106.9,76],[-105.7,75.5],[-109.7,74.9],[-113.7,74.4],[-111.8,75.2],[-117.7,75.2],[-115.4,76.5],[-110.8,75.5],[-110.5,76.4],[-108.6,76.7],[-108.2,76.2]],[[57.5,70.7],[53.7,70.8],[51.6,71.5],[52.5,72.2],[54.4,73.6],[55.9,74.6],[57.9,75.6],[64.5,76.4],[68.2,76.9],[68.2,76.2],[61.6,75.3],[57,73.3],[55.6,71.5],[57.5,70.7]],[[-94.7,77.1],[-91.6,76.8],[-91,76.1],[-89.2,75.6],[-86.4,75.5],[-82.8,75.8],[-80.1,75.3],[-80.5,74.7],[-83.2,74.6],[-88.1,74.4],[-92.4,74.8],[-92.9,75.9],[-96,76.4],[-96.7,77.2],[-94.7,77.1]],[[18.3,79.7],[19,78.6],[17.6,77.6],[15.9,76.8],[14.7,77.7],[11.2,78.9],[13.2,80],[15.1,79.7],[17,80.1],[18.3,79.7]],[[51.1,80.5],[48.9,80.3],[47.6,80],[47.1,80.6],[46.8,80.8],[48.5,80.5],[50,80.9],[51.1,80.5]],[[-87,79.7],[-87.2,79],[-90.8,78.2],[-94,78.8],[-93.1,79.4],[-96.1,79.7],[-96,80.6],[-94.3,81],[-92.4,81.3],[-89.4,80.5],[-87,79.7]],[[-68.5,83.1],[-63.7,82.9],[-61.9,82.4],[-66.8,81.7],[-65.5,81.5],[-69.5,80.6],[-73.2,79.6],[-76.9,79.3],[-76.2,79],[-76.3,78.2],[-78.4,77.5],[-79.6,77],[-77.9,76.8],[-83.2,76.5],[-87.6,76.4],[-89.6,77],[-88.3,77.9],[-85,77.5],[-88,78.4],[-85.4,79],[-86.5,79.7],[-84.2,80.2],[-81.8,80.5],[-87.6,80.5],[-90.2,81.3],[-91.6,81.9],[-88.9,82.1],[-85.5,82.7],[-83.2,82.3],[-81.1,83],[-76.3,83.2],[-72.8,83.2],[-68.5,83.1]],[[-27.1,83.5],[-22.7,82.3],[-31.9,82.2],[-27.9,82.1],[-22.9,82.1],[-23.2,81.2],[-15.8,81.9],[-12.2,81.3],[-16.8,80.3],[-17.7,80.1],[-19.7,78.8],[-18.5,77],[-21.7,76.6],[-19.6,75.2],[-19.4,74.3],[-20.4,73.8],[-22.2,73.3],[-22.3,72.6],[-24.3,72.6],[-23.4,72.1],[-21.8,70.7],[-24.3,70.9],[-25.2,70.8],[-23.7,70.2],[-25,69.3],[-30.7,68.1],[-32.8,67.7],[-36.4,66],[-38.4,65.7],[-40.7,64.8],[-41.2,63.5],[-42.4,61.9],[-43.4,60.1],[-46.3,60.9],[-49.2,61.4],[-51.6,63.6],[-52.3,65.2],[-53.3,66.8],[-53,68.4],[-51.1,69.1],[-52,69.6],[-53.5,69.3],[-54.8,70.3],[-53.4,70.8],[-53.1,71.2],[-55,71.4],[-54.7,72.6],[-56.1,73.7],[-58.6,75.1],[-61.3,76.1],[-66.1,76.1],[-69.7,76.4],[-68.8,77.3],[-71,77.6],[-73.2,78.4],[-65.7,79.4],[-68,80.1],[-63.7,81.2],[-62.6,81.8],[-57.2,82.2],[-53,81.9],[-48,82.1],[-44.5,81.7],[-46.8,82.6],[-39.9,83.2],[-35.1,83.6],[-27.1,83.5]]];
+const mapCv=$('mapCanvas'),mctx=mapCv.getContext('2d');
+function resizeMap(){
+  const r=mapCv.getBoundingClientRect();
+  mapCv.width=r.width*devicePixelRatio;mapCv.height=r.height*devicePixelRatio;
+}
+const ease=k=>k<0?0:k>1?1:k*k*(3-2*k);
+function gcDest(lat,lon,azDeg,distDeg){
+  const φ1=lat*Math.PI/180,λ1=lon*Math.PI/180,θ=azDeg*Math.PI/180,δ=distDeg*Math.PI/180;
+  const φ2=Math.asin(Math.sin(φ1)*Math.cos(δ)+Math.cos(φ1)*Math.sin(δ)*Math.cos(θ));
+  const λ2=λ1+Math.atan2(Math.sin(θ)*Math.sin(δ)*Math.cos(φ1),Math.cos(δ)-Math.sin(φ1)*Math.sin(φ2));
+  return [φ2*180/Math.PI,((λ2*180/Math.PI+540)%360)-180];
+}
+function renderMap(now){
+  if(!$('briefing').classList.contains('open'))return;
+  const W=mapCv.width/devicePixelRatio,H=mapCv.height/devicePixelRatio;
+  mctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  const site=S.mission.site;
+  const k=S.reduced?1:ease((now-S.briefStart)/4200);
+  // vista: de mundo completo → sitio (equirectangular con centro y zoom animados)
+  const lon0=(1-k)*15+k*site.lon;
+  const lat0=(1-k)*12+k*site.lat;
+  const degSpan=(1-k)*300+k*16;                 // grados de longitud visibles
+  const px=W/degSpan;                            // píxeles por grado
+  const X=lon=>{let d=lon-lon0;if(d>180)d-=360;if(d<-180)d+=360;return W/2+d*px;};
+  const Y=lat=>H/2-(lat-lat0)*px;
+  // fondo océano
+  const og=mctx.createLinearGradient(0,0,0,H);
+  og.addColorStop(0,'#050B16');og.addColorStop(1,'#081226');
+  mctx.fillStyle=og;mctx.fillRect(0,0,W,H);
+  // graticule
+  mctx.strokeStyle='rgba(42,61,87,0.35)';mctx.lineWidth=1;
+  const step=degSpan>90?30:10;
+  for(let lon=-180;lon<=180;lon+=step){const x=X(lon);if(x>-5&&x<W+5){mctx.beginPath();mctx.moveTo(x,0);mctx.lineTo(x,H);mctx.stroke();}}
+  for(let lat=-90;lat<=90;lat+=step){const y=Y(lat);if(y>-5&&y<H+5){mctx.beginPath();mctx.moveTo(0,y);mctx.lineTo(W,y);mctx.stroke();}}
+  // ecuador destacado
+  mctx.strokeStyle='rgba(111,211,255,0.22)';const ye=Y(0);
+  if(ye>0&&ye<H){mctx.beginPath();mctx.moveTo(0,ye);mctx.lineTo(W,ye);mctx.stroke();}
+  // continentes
+  mctx.fillStyle='#131E30';mctx.strokeStyle='#2B4059';mctx.lineWidth=1;
+  for(const ring of WORLD){
+    let visible=false;
+    mctx.beginPath();
+    let prevX=null;
+    for(let i=0;i<ring.length;i++){
+      const x=X(ring[i][0]),y=Y(ring[i][1]);
+      if(x>-60&&x<W+60&&y>-60&&y<H+60)visible=true;
+      if(prevX!==null&&Math.abs(x-prevX)>W*0.7){mctx.moveTo(x,y);}   // corte antimeridiano
+      else if(i===0)mctx.moveTo(x,y);else mctx.lineTo(x,y);
+      prevX=x;
+    }
+    if(!visible)continue;
+    mctx.closePath();mctx.fill();mctx.stroke();
+  }
+  // trayectoria de lanzamiento (arco de círculo máximo por el azimut real)
+  if(k>0.55){
+    const a=Math.min(1,(k-0.55)/0.45);
+    mctx.save();mctx.globalAlpha=a;
+    mctx.strokeStyle='#FFB454';mctx.lineWidth=2;mctx.setLineDash([6,6]);
+    mctx.shadowColor='#FFB454';mctx.shadowBlur=6;
+    mctx.beginPath();
+    let first=true;
+    const maxDist=22*a;
+    for(let d=0;d<=maxDist;d+=0.6){
+      const [la,lo]=gcDest(site.lat,site.lon,S.mission.az,d);
+      const x=X(lo),y=Y(la);
+      if(first){mctx.moveTo(x,y);first=false;}else mctx.lineTo(x,y);
+    }
+    mctx.stroke();
+    // flecha
+    const [laA,loA]=gcDest(site.lat,site.lon,S.mission.az,maxDist);
+    mctx.setLineDash([]);mctx.fillStyle='#FFB454';
+    mctx.beginPath();mctx.arc(X(loA),Y(laA),3.5,0,Math.PI*2);mctx.fill();
+    mctx.restore();
+  }
+  // marcador del sitio con anillos de radar
+  const sx=X(site.lon),sy=Y(site.lat);
+  const ringR=((now/1000)%1.6)/1.6;
+  for(const off of [0,0.5]){
+    const rr=((ringR+off)%1);
+    mctx.strokeStyle=`rgba(99,230,164,${(1-rr)*0.7*Math.min(1,k*2)})`;
+    mctx.lineWidth=1.5;
+    mctx.beginPath();mctx.arc(sx,sy,4+rr*34,0,Math.PI*2);mctx.stroke();
+  }
+  mctx.fillStyle='#63E6A4';mctx.shadowColor='#63E6A4';mctx.shadowBlur=10;
+  mctx.beginPath();mctx.arc(sx,sy,4,0,Math.PI*2);mctx.fill();mctx.shadowBlur=0;
+  // cruz
+  mctx.strokeStyle='rgba(99,230,164,0.8)';
+  mctx.beginPath();mctx.moveTo(sx-12,sy);mctx.lineTo(sx-6,sy);mctx.moveTo(sx+6,sy);mctx.lineTo(sx+12,sy);
+  mctx.moveTo(sx,sy-12);mctx.lineTo(sx,sy-6);mctx.moveTo(sx,sy+6);mctx.lineTo(sx,sy+12);mctx.stroke();
+  // etiqueta
+  $('mapSite').innerHTML=`<b>${site.name}</b><br><span class="co">${site.region} · ${Math.abs(site.lat).toFixed(2)}°${site.lat>=0?'N':'S'} ${Math.abs(site.lon).toFixed(2)}°${site.lon>=0?'E':'O'} · azimut ${S.mission.az}°</span>`;
+}
+
+function openBriefing(){
+  const M=S.mission,V=S.V,sim=S.sim;
+  $('briefing').classList.add('open');
+  S.briefStart=performance.now();
+  resizeMap();
+  const img=$('bPhoto');
+  $('bPhotoFallback').style.display='none';img.style.display='block';
+  let tried2=false;
+  img.onerror=()=>{
+    if(!tried2&&M.photo2){tried2=true;img.src=M.photo2;return;}   // 2° intento: Special:FilePath
+    img.style.display='none';
+    const fb=$('bPhotoFallback');fb.style.display='flex';
+    fb.innerHTML='<div style="text-align:center;padding:0 18px"><div style="font-size:40px">🚀</div><div style="font-family:var(--mono);font-size:10px;color:var(--dim);line-height:1.6;margin-top:6px">La foto se carga desde Wikimedia Commons.<br>Si estás en un visor integrado, abrí el archivo<br>directamente en tu navegador para verla.</div></div>';
+  };
+  img.referrerPolicy='no-referrer';
+  img.src=M.photo;
+  $('bCredit').textContent=M.credit;
+  $('bName').textContent=M.name;
+  $('bMeta').innerHTML=`VEHÍCULO <b>${V.label}</b><br>ÓRBITA &nbsp;&nbsp;${M.orbit}<br>FECHA &nbsp;&nbsp;&nbsp;${M.date}`;
+  $('bDesc').textContent=M.desc;
+  const twr=V.tSL/(sim.m0*9.80665);
+  $('bFacts').innerHTML=`
+    <div class="bf"><div class="v">${Math.round(sim.m0/1000).toLocaleString('es-AR')} t</div><div class="l">masa al despegue</div></div>
+    <div class="bf"><div class="v">${Math.round(V.tSL/1000).toLocaleString('es-AR')} kN</div><div class="l">empuje a nivel del mar</div></div>
+    <div class="bf"><div class="v">${twr.toFixed(2)}</div><div class="l">relación empuje/peso</div></div>
+    <div class="bf"><div class="v">${M.payload.toLocaleString('es-AR')} kg</div><div class="l">carga útil</div></div>`;
+}
+function closeBriefing(){$('briefing').classList.remove('open');resizeScene();resizeCharts();resizeMini();}
+
+/* ---------- 8. ESCENA CINEMATOGRÁFICA ---------- */
+const scene=$('scene'),sctx=scene.getContext('2d');
+let stars=[];
+function resizeScene(){
+  const r=scene.parentElement.getBoundingClientRect();
+  scene.width=Math.max(2,r.width*devicePixelRatio);scene.height=Math.max(2,r.height*devicePixelRatio);
+  sctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  stars=Array.from({length:160},()=>({x:Math.random(),y:Math.random(),s:Math.random()*1.6+0.4,tw:Math.random()*6}));
+}
+addEventListener('resize',()=>{resizeScene();resizeCharts();resizeMap();resizeMini();});
+const lerp=(a,b,k)=>a+(b-a)*k;
+function skyColor(hKm){
+  const stops=[[0,[100,155,205]],[8,[70,120,180]],[25,[24,42,80]],[55,[8,13,26]],[90,[4,7,13]]];
+  let c=stops[stops.length-1][1];
+  for(let i=0;i<stops.length-1;i++){
+    if(hKm<=stops[i+1][0]){
+      const k=(hKm-stops[i][0])/(stops[i+1][0]-stops[i][0]);
+      c=stops[i][1].map((v,j)=>lerp(v,stops[i+1][1][j],Math.max(0,Math.min(1,k))));break;
+    }
+  }
+  return c;
+}
+function drawCore(ctx,w,s1,vis){
+  ctx.fillStyle=vis.body;ctx.fillRect(-w/2,-s1,w,s1);
+  ctx.fillStyle='#0e141f';ctx.fillRect(-w/2,-2,w,2);
+}
+function drawRocketShape(ctx,scalePx,fairingOn,hasBooster,V){
+  const vis=V.vis, k=scalePx*vis.scale;
+  const w=3.7*k, s1=42*k, s2=14*k, cone=13*k;
+  ctx.save();
+  if(hasBooster){
+    if(vis.style==='fh'){
+      ctx.save();ctx.translate(-w*1.12,0);drawCore(ctx,w*0.94,s1*0.86,vis);ctx.restore();
+      ctx.save();ctx.translate(w*1.12,0);drawCore(ctx,w*0.94,s1*0.86,vis);ctx.restore();
+      // conos de los laterales
+      for(const sd of [-1,1]){
+        ctx.beginPath();
+        ctx.moveTo(sd*w*1.12-w*0.47,-s1*0.86);
+        ctx.quadraticCurveTo(sd*w*1.12,-s1*0.86-8*k,sd*w*1.12+w*0.47,-s1*0.86);
+        ctx.closePath();ctx.fillStyle=vis.cone;ctx.fill();
+      }
+      drawCore(ctx,w,s1,vis);
+    }else{
+      drawCore(ctx,w,s1,vis);
+      if(vis.style==='electron'){ctx.fillStyle='#E8EDF4';ctx.fillRect(-w/2,-s1*0.55,w,2.5*k);} // banda blanca
+    }
+  }
+  const y0=hasBooster?-s1:0;
+  ctx.fillStyle=vis.top;ctx.fillRect(-w/2,y0-s2,w,s2);
+  if(fairingOn){
+    ctx.beginPath();
+    ctx.moveTo(-w/2,y0-s2);
+    ctx.quadraticCurveTo(-w/2,y0-s2-cone*0.75,0,y0-s2-cone);
+    ctx.quadraticCurveTo(w/2,y0-s2-cone*0.75,w/2,y0-s2);
+    ctx.closePath();ctx.fillStyle=vis.cone;ctx.fill();
+    if(vis.style==='electron'){ctx.strokeStyle='#4a5566';ctx.lineWidth=0.8;ctx.stroke();}
+  }else{
+    ctx.fillStyle='#8fa3bd';ctx.fillRect(-w*0.22,y0-s2-4*k,w*0.44,4*k);
+  }
+  ctx.restore();
+}
+let particles=[];
+function emitExhaust(x,y,ang,power,scalePx){
+  const n=S.reduced?2:Math.round(6*power);
+  for(let i=0;i<n;i++){
+    const a=ang+Math.PI+(Math.random()-0.5)*0.35;
+    const sp=(60+Math.random()*90)*power;
+    particles.push({x,y,vx:Math.cos(a)*sp,vy:-Math.sin(a)*sp,life:0.5+Math.random()*0.4,age:0,r:(2+Math.random()*3)*Math.max(0.5,scalePx)});
+  }
+  if(particles.length>420)particles.splice(0,particles.length-420);
+}
+function renderScene(dt){
+  const W=scene.width/devicePixelRatio,H=scene.height/devicePixelRatio;
+  const smp=sampleAt(Math.max(0,S.t));
+  const hKm=smp.h/1000;
+  const c=skyColor(hKm);
+  const gr=sctx.createLinearGradient(0,0,0,H);
+  gr.addColorStop(0,`rgb(${c.map(v=>Math.max(0,v-26)).join(',')})`);
+  gr.addColorStop(1,`rgb(${c.join(',')})`);
+  sctx.fillStyle=gr;sctx.fillRect(0,0,W,H);
+  const starA=Math.max(0,Math.min(1,(hKm-18)/30));
+  if(starA>0){
+    sctx.save();
+    for(const st of stars){
+      const tw=0.55+0.45*Math.sin(performance.now()/900+st.tw);
+      sctx.globalAlpha=starA*tw;
+      sctx.fillStyle='#cfe2ff';
+      sctx.fillRect(st.x*W,st.y*H,st.s,st.s);
+    }
+    sctx.restore();
+  }
+  const scalePx=Math.max(0.55,3.4/(1+hKm/9));
+  const mPerPx=Math.max(2.2,2.2+hKm*3.0);
+  let rx=W*0.5,ry=H*0.62;
+  if(S.shake>0&&!S.reduced){
+    rx+=(Math.random()-0.5)*S.shake;ry+=(Math.random()-0.5)*S.shake;
+  }
+  const w2s=(wx,wh)=>[rx+(wx-smp.x)/mPerPx,ry-(wh-smp.h)/mPerPx];
+  const [,gy]=w2s(0,0);
+  if(gy<H+80){
+    sctx.fillStyle='#0B1B12';
+    sctx.fillRect(0,gy,W,Math.max(0,H-gy)+80);
+    const [px]=w2s(0,0);
+    sctx.fillStyle='#233042';sctx.fillRect(px-60,gy-6,120,8);
+    sctx.fillStyle='#31445e';sctx.fillRect(px+38,gy-64,7,64);
+    for(let i=1;i<6;i++){sctx.strokeStyle='#31445e';sctx.beginPath();sctx.moveTo(px+38,gy-i*11);sctx.lineTo(px+45,gy-i*11);sctx.stroke();}
+  }
+  if(hKm>60){
+    const k=Math.min(1,(hKm-60)/120);
+    const Re=H*6-k*H*3.4;
+    const cy=ry+(smp.h/mPerPx)+Re;
+    sctx.save();
+    const rim=sctx.createRadialGradient(rx,cy,Re*0.985,rx,cy,Re*1.03);
+    rim.addColorStop(0,'rgba(111,211,255,0)');
+    rim.addColorStop(0.55,'rgba(111,211,255,0.35)');
+    rim.addColorStop(1,'rgba(111,211,255,0)');
+    sctx.fillStyle=rim;sctx.beginPath();sctx.arc(rx,cy,Re*1.03,0,Math.PI*2);sctx.fill();
+    sctx.fillStyle='#07101d';sctx.beginPath();sctx.arc(rx,cy,Re,0,Math.PI*2);sctx.fill();
+    sctx.fillStyle='rgba(20,40,66,0.9)';sctx.beginPath();sctx.arc(rx,cy,Re*0.9986,0,Math.PI*2);sctx.fill();
+    sctx.restore();
+  }
+  if(S.trail.length>1){
+    sctx.save();sctx.lineWidth=1.6;
+    sctx.strokeStyle='rgba(111,211,255,0.5)';
+    sctx.setLineDash([1,5]);
+    sctx.beginPath();
+    let started=false;
+    for(const p of S.trail){
+      const [sx,sy]=w2s(p.x,p.h);
+      if(sx<-50||sx>W+50||sy<-50||sy>H+50){started=false;continue;}
+      if(!started){sctx.moveTo(sx,sy);started=true;}else sctx.lineTo(sx,sy);
+    }
+    sctx.stroke();sctx.restore();
+  }
+  sctx.save();sctx.globalCompositeOperation='lighter';
+  particles=particles.filter(p=>{
+    p.age+=dt;if(p.age>p.life)return false;
+    p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=40*dt;
+    const k=1-p.age/p.life;
+    sctx.globalAlpha=k*0.85;
+    const col=k>0.6?'255,214,140':k>0.3?'255,150,80':'150,150,160';
+    sctx.fillStyle=`rgba(${col},1)`;
+    sctx.beginPath();sctx.arc(p.x,p.y,p.r*k+0.5,0,Math.PI*2);sctx.fill();
+    return true;
+  });
+  sctx.restore();
+  if(S.boosterGhost){
+    const b=S.boosterGhost;b.h-=(90+b.age*35)*dt*(mPerPx/8);b.x+=b.vx*dt;b.rot+=dt*0.9;b.age+=dt;
+    const [bx,by]=w2s(b.x,b.h);
+    if(by<H+80&&b.age<20){
+      const vis=S.V.vis, k=scalePx*vis.scale;
+      sctx.save();sctx.translate(bx,by);sctx.rotate(b.rot);sctx.globalAlpha=0.9;
+      if(vis.style==='fh'){
+        for(const off of [-1,0,1]){
+          sctx.save();sctx.translate(off*5*k,off*8);sctx.rotate(off*0.35);
+          sctx.fillStyle='#9fb0c6';sctx.fillRect(-1.6*k,-20*k,3.2*k,40*k);
+          sctx.restore();
+        }
+      }else{
+        sctx.fillStyle=vis.style==='electron'?'#20262f':'#9fb0c6';
+        sctx.fillRect(-1.6*k,-20*k,3.2*k,40*k);
+      }
+      sctx.restore();
+    }else if(b.age>=24)S.boosterGhost=null;
+  }
+  S.fairingGhosts=S.fairingGhosts.filter(f=>{
+    f.h-=30*dt*(mPerPx/8);f.x+=f.vx*dt;f.rot+=f.vr*dt;f.age+=dt;
+    const [fx,fy]=w2s(f.x,f.h);
+    if(f.age>14)return false;
+    const k=scalePx*S.V.vis.scale;
+    sctx.save();sctx.translate(fx,fy);sctx.rotate(f.rot);sctx.globalAlpha=0.85;
+    sctx.fillStyle='#cdd8e6';
+    sctx.beginPath();sctx.moveTo(0,-9*k);sctx.quadraticCurveTo(f.side*5*k,0,0,9*k);sctx.closePath();sctx.fill();
+    sctx.restore();
+    return true;
+  });
+  const ang=(S.t<=0?90:smp.gamma)*Math.PI/180;
+  sctx.save();
+  sctx.translate(rx,ry);
+  sctx.rotate(Math.PI/2-ang);
+  const hasBooster=smp.stage===1;
+  const thrustOn=S.t>0&&smp.T>0;
+  if(thrustOn){
+    const gk=scalePx*S.V.vis.scale;
+    const glow=sctx.createRadialGradient(0,4,0,0,4,26*gk);
+    glow.addColorStop(0,'rgba(255,220,150,0.95)');
+    glow.addColorStop(0.4,'rgba(255,150,60,0.45)');
+    glow.addColorStop(1,'rgba(255,120,40,0)');
+    sctx.fillStyle=glow;sctx.beginPath();sctx.arc(0,6,26*gk,0,Math.PI*2);sctx.fill();
+  }
+  drawRocketShape(sctx,scalePx,smp.fairingOn,hasBooster,S.V);
+  sctx.restore();
+  if(thrustOn){
+    emitExhaust(rx-Math.cos(ang)*6,ry+Math.sin(ang)*6,ang,Math.min(1,smp.T/S.V.tSL),scalePx*S.V.vis.scale);
+  }
+  $('hudCorner').innerHTML=
+    `ALT <b>${hKm.toFixed(1)} km</b> · VEL <b>${Math.round(smp.v*3.6).toLocaleString('es-AR')} km/h</b><br>`+
+    `MACH <b>${smp.mach.toFixed(2)}</b> · ETAPA <b>${smp.stage}</b> · γ <b>${smp.gamma.toFixed(0)}°</b> · ${S.V.label.toUpperCase()}`;
+  $('camLabel').textContent=hKm<1?('CÁMARA · '+S.mission.site.name.toUpperCase()):hKm<70?'CÁMARA DE SEGUIMIENTO':'VISTA ORBITAL';
+}
+
+
+/* ---------- 8b. MINIMAPA: traza en tierra en vivo ---------- */
+const miniCv=$('miniMap'),mmx=miniCv.getContext('2d');
+function resizeMini(){
+  const r=miniCv.getBoundingClientRect();
+  miniCv.width=Math.max(2,r.width*devicePixelRatio);miniCv.height=Math.max(2,r.height*devicePixelRatio);
+}
+function renderMini(now){
+  const W=miniCv.width/devicePixelRatio,H=miniCv.height/devicePixelRatio;
+  mmx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  mmx.clearRect(0,0,W,H);
+  const site=S.mission.site,az=S.mission.az;
+  const endX=sampleAt(S.sim.tEnd).x;
+  const totalDeg=Math.min(34,Math.max(8,endX/111320));
+  const [cLat,cLon]=gcDest(site.lat,site.lon,az,totalDeg*0.45);
+  const span=Math.max(34,totalDeg*2.6);
+  const px=W/span;
+  const X=lon=>{let d=lon-cLon;if(d>180)d-=360;if(d<-180)d+=360;return W/2+d*px;};
+  const Y=lat=>H/2-(lat-cLat)*px;
+  // océano
+  mmx.fillStyle='rgba(6,12,24,0.92)';mmx.fillRect(0,0,W,H);
+  // continentes
+  mmx.fillStyle='#131E30';mmx.strokeStyle='#28394f';mmx.lineWidth=0.8;
+  for(const ring of WORLD){
+    let visible=false;mmx.beginPath();let prevX=null;
+    for(let i=0;i<ring.length;i++){
+      const x=X(ring[i][0]),y=Y(ring[i][1]);
+      if(x>-40&&x<W+40&&y>-40&&y<H+40)visible=true;
+      if(prevX!==null&&Math.abs(x-prevX)>W*0.7)mmx.moveTo(x,y);
+      else if(i===0)mmx.moveTo(x,y);else mmx.lineTo(x,y);
+      prevX=x;
+    }
+    if(!visible)continue;
+    mmx.closePath();mmx.fill();mmx.stroke();
+  }
+  // traza prevista (punteada)
+  mmx.save();mmx.strokeStyle='rgba(110,127,150,0.5)';mmx.setLineDash([3,4]);mmx.lineWidth=1.2;
+  mmx.beginPath();let first=true;
+  for(let d=0;d<=totalDeg;d+=0.5){
+    const [la,lo]=gcDest(site.lat,site.lon,az,d);
+    const x=X(lo),y=Y(la);
+    if(first){mmx.moveTo(x,y);first=false;}else mmx.lineTo(x,y);
+  }
+  mmx.stroke();mmx.restore();
+  // progreso real (sólido, según el downrange de la telemetría)
+  const curDeg=Math.min(totalDeg,sampleAt(Math.max(0,S.t)).x/111320);
+  if(curDeg>0.02){
+    mmx.save();mmx.strokeStyle='#FFB454';mmx.lineWidth=2;mmx.shadowColor='#FFB454';mmx.shadowBlur=5;
+    mmx.beginPath();first=true;
+    for(let d=0;d<=curDeg;d+=0.4){
+      const [la,lo]=gcDest(site.lat,site.lon,az,d);
+      const x=X(lo),y=Y(la);
+      if(first){mmx.moveTo(x,y);first=false;}else mmx.lineTo(x,y);
+    }
+    mmx.stroke();mmx.restore();
+  }
+  // sitio
+  mmx.fillStyle='#63E6A4';mmx.beginPath();mmx.arc(X(site.lon),Y(site.lat),2.6,0,Math.PI*2);mmx.fill();
+  // vehículo (punto pulsante en la punta de la traza)
+  const [rLat,rLon]=gcDest(site.lat,site.lon,az,curDeg);
+  const pul=2.6+Math.sin(now/220)*0.9;
+  mmx.save();mmx.fillStyle='#FFB454';mmx.shadowColor='#FFB454';mmx.shadowBlur=9;
+  mmx.beginPath();mmx.arc(X(rLon),Y(rLat),S.t>0?pul:2.2,0,Math.PI*2);mmx.fill();mmx.restore();
+  // marco y etiqueta
+  mmx.strokeStyle='rgba(26,36,54,1)';mmx.strokeRect(0.5,0.5,W-1,H-1);
+  mmx.fillStyle='rgba(110,127,150,0.95)';mmx.font='8px IBM Plex Mono';
+  mmx.fillText('TRAZA EN TIERRA',6,11);
+  mmx.fillText(Math.round(sampleAt(Math.max(0,S.t)).x/1000).toLocaleString('es-AR')+' km',6,H-6);
+}
+
+/* ---------- 9. GRÁFICOS ---------- */
+const CHARTS=[
+  {id:'chAlt',cv:'cvAlt',color:'#6FD3FF',get:s=>s.h/1000,fmt:v=>v.toFixed(1)+' km'},
+  {id:'chVel',cv:'cvVel',color:'#63E6A4',get:s=>s.v*3.6,fmt:v=>Math.round(v).toLocaleString('es-AR')+' km/h'},
+  {id:'chQ',cv:'cvQ',color:'#FFB454',get:s=>s.q/1000,fmt:v=>v.toFixed(1)+' kPa',marker:'maxq'},
+  {id:'chAcc',cv:'cvAcc',color:'#A78BFF',get:s=>s.g,fmt:v=>v.toFixed(2)+' g'}
+];
+function resizeCharts(){
+  for(const ch of CHARTS){
+    const cv=$(ch.id),r=cv.parentElement.getBoundingClientRect();
+    cv.width=Math.max(2,r.width*devicePixelRatio);cv.height=Math.max(2,r.height*devicePixelRatio);
+  }
+}
+function renderCharts(){
+  const tEnd=S.sim.tEnd,tNow=Math.max(0,S.t);
+  for(const ch of CHARTS){
+    const cv=$(ch.id),ctx=cv.getContext('2d');
+    ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+    const W=cv.width/devicePixelRatio,Hh=cv.height/devicePixelRatio;
+    ctx.clearRect(0,0,W,Hh);
+    const pad={l:8,r:8,t:24,b:8};
+    const data=S.sim.samples;
+    let max=0;for(const s of data){const v=ch.get(s);if(v>max)max=v;}
+    max*=1.08;if(max<=0)max=1;
+    const X=t=>pad.l+(t/tEnd)*(W-pad.l-pad.r);
+    const Y=v=>Hh-pad.b-(v/max)*(Hh-pad.t-pad.b);
+    ctx.strokeStyle='rgba(26,36,54,0.9)';ctx.lineWidth=1;
+    for(let i=1;i<4;i++){const y=pad.t+i*(Hh-pad.t-pad.b)/4;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();}
+    ctx.save();ctx.setLineDash([2,4]);ctx.strokeStyle='rgba(110,127,150,0.35)';ctx.lineWidth=1;
+    ctx.beginPath();let st=false;
+    for(const s of data){if(s.t<tNow)continue;const x=X(s.t),y=Y(ch.get(s));if(!st){ctx.moveTo(x,y);st=true;}else ctx.lineTo(x,y);}
+    ctx.stroke();ctx.restore();
+    ctx.save();
+    ctx.beginPath();st=false;let lastX=pad.l,lastY=Y(0);
+    for(const s of data){if(s.t>tNow)break;const x=X(s.t),y=Y(ch.get(s));if(!st){ctx.moveTo(x,y);st=true;}else ctx.lineTo(x,y);lastX=x;lastY=y;}
+    ctx.strokeStyle=ch.color;ctx.lineWidth=2;ctx.shadowColor=ch.color;ctx.shadowBlur=8;ctx.stroke();
+    ctx.lineTo(lastX,Hh-pad.b);ctx.lineTo(pad.l,Hh-pad.b);ctx.closePath();
+    ctx.shadowBlur=0;ctx.fillStyle=ch.color+'18';ctx.fill();
+    if(tNow>0){ctx.beginPath();ctx.arc(lastX,lastY,3.4,0,Math.PI*2);ctx.fillStyle=ch.color;ctx.shadowColor=ch.color;ctx.shadowBlur=12;ctx.fill();}
+    ctx.restore();
+    if(ch.marker==='maxq'){
+      const x=X(S.sim.maxQT),y=Y(S.sim.maxQ/1000);
+      ctx.save();ctx.strokeStyle='rgba(255,180,84,0.55)';ctx.setLineDash([3,3]);
+      ctx.beginPath();ctx.moveTo(x,pad.t);ctx.lineTo(x,Hh-pad.b);ctx.stroke();
+      ctx.setLineDash([]);ctx.fillStyle='#FFB454';ctx.font='9px IBM Plex Mono';
+      ctx.fillText('MAX-Q',Math.min(W-46,x+4),pad.t+8);ctx.restore();
+    }
+    const cur=sampleAt(tNow);
+    $(ch.cv).textContent=ch.fmt(ch.get(cur));
+  }
+}
+
+/* ---------- 10. UI: timeline, historia, triggers ---------- */
+function buildEventUI(){
+  const box=$('events');
+  box.querySelectorAll('.ev').forEach(e=>e.remove());
+  for(const ev of S.events){
+    const b=document.createElement('button');
+    b.className='ev';b.dataset.key=ev.key;
+    b.title=`Saltar a ${ev.name}`;
+    b.innerHTML=`<div class="dot"></div><div class="en">${ev.name}</div><div class="et">T+${Math.round(ev.t)}s</div>`;
+    b.addEventListener('click',()=>{jumpTo(ev.t-4);});
+    box.appendChild(b);
+  }
+}
+function updateEventsUI(){
+  const t=S.t;let nextSet=false;
+  document.querySelectorAll('.ev').forEach(el=>{
+    const ev=S.events.find(e=>e.key===el.dataset.key);
+    el.classList.toggle('done',t>=ev.t);
+    el.classList.remove('next');
+    if(!nextSet&&t<ev.t){el.classList.add('next');nextSet=true;}
+  });
+  const prog=Math.max(0,Math.min(1,t/S.sim.tEnd));
+  $('eventFill').style.width=(prog*100)+'%';
+}
+function showCallout(txt){
+  const c=$('callout');c.textContent=txt;c.classList.add('show');
+  clearTimeout(showCallout._t);
+  showCallout._t=setTimeout(()=>c.classList.remove('show'),3400);
+}
+function setStory(beat){
+  $('storyText').innerHTML=`<span class="stt">T${beat.t<0?'−':'+'}${Math.abs(Math.round(beat.t))}s</span>${beat.txt}`;
+}
+function checkTriggers(prevT){
+  for(const ev of S.events){
+    if(prevT<ev.t&&S.t>=ev.t&&!S.firedEvents.has(ev.key)){
+      S.firedEvents.add(ev.key);
+      showCallout(ev.name==='Despegue'?'🚀 DESPEGUE':ev.name);
+      speak(ev.voice);
+      beep(880,0.12);
+      if(ev.key==='liftoff'){S.shake=S.V.vis.style==='electron'?5:9;}
+      if(ev.key==='sep'){const s=sampleAt(S.t);S.boosterGhost={x:s.x,h:s.h,vx:-30,rot:0.1,age:0};}
+      if(ev.key==='fair'){const s=sampleAt(S.t);
+        S.fairingGhosts.push({x:s.x,h:s.h,vx:-45,rot:0,vr:1.4,side:-1,age:0},{x:s.x,h:s.h,vx:45,rot:0,vr:-1.4,side:1,age:0});}
+    }
+  }
+  if(S.story){
+    for(let i=S.beats.length-1;i>=0;i--){
+      const b=S.beats[i];
+      if(S.t>=b.t&&!S.firedBeats.has(i)){
+        S.firedBeats.add(i);setStory(b);break;
+      }
+    }
+  }
+}
+
+/* ---------- 11. PLAYBACK ---------- */
+let lastFrame=performance.now();
+const SPEEDS=[1,2,4,8];
+function loop(now){
+  const dt=Math.min(0.1,(now-lastFrame)/1000);lastFrame=now;
+  if($('briefing').classList.contains('open')){
+    renderMap(now);
+    requestAnimationFrame(loop);
+    return;
+  }
+  if(S.playing){
+    const prevT=S.t;
+    S.t+=dt*S.speed;
+    if(prevT<0&&S.t<0){
+      const pc=Math.ceil(-prevT),cc=Math.ceil(-S.t);
+      if(pc!==cc&&cc<=5&&cc>=1){speak(String(cc));beep(660,0.08);}
+      else if(pc!==cc){beep(520,0.06);}
+    }
+    checkTriggers(prevT);
+    if(S.t>=S.sim.tEnd){S.t=S.sim.tEnd;pause();$('phase').textContent='EN ÓRBITA';}
+    if(S.t>0){
+      const s=sampleAt(S.t);
+      const last=S.trail[S.trail.length-1];
+      if(!last||Math.hypot(s.x-last.x,s.h-last.h)>400)S.trail.push({x:s.x,h:s.h});
+    }
+    if(S.t<0)$('phase').textContent='CUENTA REGRESIVA';
+    else{
+      const s=sampleAt(S.t);
+      $('phase').textContent=s.stage===1?'ASCENSO · ETAPA 1':(S.t>=S.sim.secoT?'EN ÓRBITA':'ASCENSO · ETAPA 2');
+      $('phase').classList.add('live');
+    }
+    if(rumbleGain){
+      const s=sampleAt(Math.max(0,S.t));
+      const target=(S.t>0&&s.T>0)?Math.min(0.22,0.22*(s.T/S.V.tSL))*Math.exp(-s.h/26000):0;
+      rumbleGain.gain.setTargetAtTime(target,AC.currentTime,0.2);
+    }
+    S.shake=Math.max(0,S.shake-dt*1.4);
+    $('scrub').value=Math.round(((S.t+10)/(S.sim.tEnd+10))*1000);
+  }
+  $('clock').textContent=fmtClock(S.t);
+  $('clock').classList.toggle('hold',S.t<0);
+  renderScene(dt);
+  renderMini(now);
+  renderCharts();
+  updateGauges();
+  updateEventsUI();
+  requestAnimationFrame(loop);
+}
+function updateGauges(){
+  const s=sampleAt(Math.max(0,S.t));
+  $('gAlt').innerHTML=(s.h/1000).toFixed(1)+'<small>km</small>';
+  $('gVel').innerHTML=Math.round(s.v*3.6).toLocaleString('es-AR')+'<small>km/h</small>';
+  $('gAcc').innerHTML=s.g.toFixed(2)+'<small>g</small>';
+  $('gQ').innerHTML=(s.q/1000).toFixed(1)+'<small>kPa</small>';
+  $('gMass').innerHTML=(s.m/1000).toFixed(s.m<20000?1:0)+'<small>t</small>';
+  $('gRange').innerHTML=Math.round(s.x/1000).toLocaleString('es-AR')+'<small>km</small>';
+  $('gQbox').classList.toggle('warn',s.q>0.85*S.sim.maxQ&&s.q>5000&&Math.abs(S.t-S.sim.maxQT)<20);
+}
+function play(){
+  initAudio();
+  if(AC&&AC.state==='suspended')AC.resume();
+  S.playing=true;
+  $('btnPause').disabled=false;$('btnPause').textContent='⏸ Pausa';
+  if(!S.launched){
+    S.launched=true;
+    speak('Iniciando secuencia de lanzamiento. T menos diez segundos.');
+    setStory(S.beats[0]);S.firedBeats.add(0);
+    $('btnLaunch').textContent='🚀 En vuelo';$('btnLaunch').disabled=true;
+  }
+}
+function pause(){S.playing=false;$('btnPause').textContent='▶ Continuar';}
+function jumpTo(t){
+  S.t=Math.max(-10,Math.min(S.sim.tEnd,t));
+  S.firedEvents=new Set(S.events.filter(e=>e.t<=S.t).map(e=>e.key));
+  S.firedBeats=new Set(S.beats.map((b,i)=>b.t<=S.t?i:-1).filter(i=>i>=0));
+  const past=[...S.firedBeats];
+  if(past.length)setStory(S.beats[past[past.length-1]]);
+  S.trail=[];
+  for(let tt=0;tt<=S.t;tt+=2){const s=sampleAt(tt);S.trail.push({x:s.x,h:s.h});}
+  S.boosterGhost=null;S.fairingGhosts=[];particles=[];
+  if(!S.launched){S.launched=true;$('btnLaunch').textContent='🚀 En vuelo';$('btnLaunch').disabled=true;$('btnPause').disabled=false;}
+}
+function resetAll(){
+  S.t=-10;S.playing=false;S.launched=false;S.trail=[];particles=[];
+  S.firedEvents=new Set();S.firedBeats=new Set();S.boosterGhost=null;S.fairingGhosts=[];
+  $('btnLaunch').textContent='▶ Iniciar cuenta regresiva';$('btnLaunch').disabled=false;
+  $('btnPause').disabled=true;$('btnPause').textContent='⏸ Pausa';
+  $('phase').textContent='EN ESPERA';$('phase').classList.remove('live');
+  $('scrub').value=0;
+  setStory(S.beats[0]);
+  if('speechSynthesis'in window)speechSynthesis.cancel();
+}
+
+/* ---------- 12. ANÁLISIS Y FUENTES ---------- */
+function openAnalysis(){
+  const sim=S.sim,M=S.mission,V=S.V;
+  const seco=sampleAt(sim.secoT),meco=sampleAt(sim.mecoT);
+  const burned=(sim.m0-seco.m)/1000;
+  $('anaSub').textContent=`${M.name} — ${M.orbit} · simulación con parámetros públicos del ${V.label}`;
+  $('anaBody').innerHTML=`
+   <div class="kgrid">
+     <div class="kcard"><div class="kv">${(sim.maxQ/1000).toFixed(1)} kPa</div><div class="kl">Max-Q a T+${Math.round(sim.maxQT)}s — el pico de estrés aerodinámico del vuelo</div></div>
+     <div class="kcard"><div class="kv">${(meco.v/1000).toFixed(2)} km/s</div><div class="kl">Velocidad en MECO (T+${Math.round(sim.mecoT)}s) — la etapa 1 aporta ${V.mecoPct} de la velocidad final</div></div>
+     <div class="kcard"><div class="kv">${(seco.v/1000).toFixed(2)} km/s</div><div class="kl">Velocidad en SECO — ~${Math.round(seco.v/340)}× la velocidad del sonido</div></div>
+     <div class="kcard"><div class="kv">${sim.maxG.toFixed(1)} g</div><div class="kl">Aceleración máxima sostenida — el motor se limita para proteger la carga</div></div>
+     <div class="kcard"><div class="kv">${burned.toFixed(burned<20?1:0)} t</div><div class="kl">Masa perdida entre despegue y SECO (combustible + etapas + cofia), de ${(sim.m0/1000).toFixed(sim.m0<20000?1:0)} t iniciales</div></div>
+     <div class="kcard"><div class="kv">${Math.round(seco.x/1000)} km</div><div class="kl">Distancia horizontal recorrida — la órbita se gana "de costado", no hacia arriba</div></div>
+   </div>
+   <h3>Qué contar con estos datos</h3>
+   <p><b>1 · Max-Q como conflicto narrativo.</b> Dos variables pelean en q = ½·ρ·v²: la velocidad sube el estrés, la altitud lo baja. El clímax es medible y tiene fecha exacta: T+${Math.round(sim.maxQT)}s.</p>
+   <p><b>2 · La curva de aceleración es un electrocardiograma del vuelo.</b> El valle en Max-Q (reducción de potencia), la subida hasta ${V.gCap1.toFixed(1)} g (el cohete se aliviana), el corte en MECO, y la meseta de ${V.gCap2.toFixed(1)} g al final: cada quiebre es una decisión de ingeniería que se puede leer sin ver el cohete.</p>
+   <p><b>3 · Órbita ≠ escapar de la gravedad.</b> En SECO la gravedad sigue siendo ~90% de la superficial. Lo que cambió es la velocidad horizontal: ${Math.round(seco.vx*3.6).toLocaleString('es-AR')} km/h. El gráfico de altitud aplanándose mientras la velocidad sigue subiendo lo demuestra solo.</p>
+   <p><b>4 · La ecuación de Tsiolkovsky en una imagen.</b> ${(sim.m0/1000).toFixed(sim.m0<20000?1:0)} toneladas despegaron; ~${(seco.m/1000).toFixed(seco.m<10000?1:0)} llegaron al corte. Ese cociente brutal explica por qué los cohetes son 90% combustible.</p>
+   <p><b>5 · Comparar vehículos es comparar filosofías.</b> Cambiá de misión y mirá los mismos gráficos: el Electron (13 t) y el Falcon Heavy (1.421 t) cuentan la misma física a escalas separadas por un factor de 100. Ese es un episodio entero de tu canal.</p>
+   <h3>Cronología de eventos</h3>
+   <table class="tel"><tr><th>T+</th><th>Evento</th><th>Altitud</th><th>Velocidad</th></tr>
+   ${S.events.map(e=>{const s=sampleAt(e.t);return `<tr><td>${Math.round(e.t)}s</td><td>${e.name}</td><td>${(s.h/1000).toFixed(1)} km</td><td>${Math.round(s.v*3.6).toLocaleString('es-AR')} km/h</td></tr>`;}).join('')}
+   </table>
+   <p class="sub" style="margin-top:12px">Nota honesta para tu video: esto es un modelo educativo 2D con parámetros públicos reales del ${V.label}. Reproduce los órdenes de magnitud correctos (Max-Q, tiempos, velocidades), pero no es un simulador de precisión orbital — y decirlo suma credibilidad, no la resta.</p>`;
+  $('modalAnalysis').classList.add('open');
+}
+function openSources(){
+  $('srcBody').innerHTML=`
+   <h3>Datos de lanzamientos</h3>
+   <div class="srcitem"><b>API pública de SpaceX (r/spacex-api)</b><p>api.spacexdata.com/v4 — todos los lanzamientos históricos en JSON: fechas, cargas, boosters, resultados, aterrizajes. Gratis, sin registro.</p></div>
+   <div class="srcitem"><b>Launch Library 2 (The Space Devs)</b><p>ll.thespacedevs.com — lanzamientos de todas las agencias del mundo (incluye Rocket Lab), pasados y futuros, con API REST documentada.</p></div>
+   <h3>Telemetría real de vuelo</h3>
+   <div class="srcitem"><b>Telemetría extraída de las transmisiones</b><p>La comunidad extrae con OCR los números de velocidad/altitud de los webcasts oficiales (proyectos abiertos en GitHub, buscá "spacex telemetry extraction"). El proceso mismo es un video: visión por computadora robándole datos a un video de YouTube.</p></div>
+   <div class="srcitem"><b>Flight Club (flightclub.io)</b><p>Simulaciones de trayectorias de alta fidelidad de lanzamientos reales, con gráficos de telemetría. Excelente para comparar contra tu propio modelo.</p></div>
+   <h3>Órbitas y seguimiento satelital</h3>
+   <div class="srcitem"><b>CelesTrak</b><p>celestrak.org — elementos orbitales (TLE) de todos los satélites activos. Con 20 líneas de Python podés graficar la constelación Starlink completa.</p></div>
+   <div class="srcitem"><b>Space-Track</b><p>space-track.org — el catálogo oficial del comando espacial de EE.UU. Registro gratuito. Reentradas y basura espacial: material infinito.</p></div>
+   <h3>Ciencia y datos abiertos</h3>
+   <div class="srcitem"><b>NASA Open Data</b><p>data.nasa.gov y api.nasa.gov — cientos de datasets y APIs con clave gratuita.</p></div>
+   <div class="srcitem"><b>CONAE (Argentina)</b><p>Catálogo de imágenes SAOCOM y misiones nacionales — el satélite de este simulador se construyó en Argentina.</p></div>
+   <h3>Imágenes con licencia libre</h3>
+   <div class="srcitem"><b>Wikimedia Commons + NASA Image Library</b><p>commons.wikimedia.org e images.nasa.gov — las fotos de este simulador salen de ahí: obras de NASA y la Fuerza Espacial de EE.UU. son dominio público. Siempre verificá la licencia de cada archivo y citá al autor; eso también es alfabetización de datos.</p></div>
+   <h3>Parámetros de los vehículos usados acá</h3>
+   <div class="srcitem"><b>Fichas técnicas públicas</b><p>Falcon 9: 549 t, 7.607 kN, Isp 283/312 s. Falcon Heavy: 1.421 t, 22.819 kN. Electron: ~13 t, 224 kN, motores Rutherford con bombas eléctricas. Todos publicados por SpaceX y Rocket Lab; el modelo de atmósfera es exponencial con escala de 8,4 km.</p></div>`;
+  $('modalSources').classList.add('open');
+}
+
+/* ---------- 13. WIRING ---------- */
+function setMission(idx,showBrief=true){
+  S.mission=MISSIONS[idx];
+  S.V=VEHICLES[S.mission.vehicle];
+  buildMission();buildEventUI();resetAll();
+  if(showBrief)openBriefing();
+}
+const sel=$('missionSel');
+MISSIONS.forEach((m,i)=>{const o=document.createElement('option');o.value=i;o.textContent=m.name;sel.appendChild(o);});
+sel.addEventListener('change',e=>setMission(+e.target.value));
+$('btnToPad').addEventListener('click',()=>{closeBriefing();});
+$('btnBrief').addEventListener('click',()=>{pause();openBriefing();});
+$('btnLaunch').addEventListener('click',play);
+$('btnPause').addEventListener('click',()=>S.playing?pause():play());
+$('btnReset').addEventListener('click',resetAll);
+$('btnSpeed').addEventListener('click',()=>{
+  const i=(SPEEDS.indexOf(S.speed)+1)%SPEEDS.length;S.speed=SPEEDS[i];
+  $('btnSpeed').textContent='⏩ '+S.speed+'×';
+});
+$('btnVoice').addEventListener('click',()=>{
+  S.voice=!S.voice;$('btnVoice').textContent='🔊 Voz: '+(S.voice?'ON':'OFF');
+  $('btnVoice').classList.toggle('toggled',!S.voice);
+  if(!S.voice&&'speechSynthesis'in window)speechSynthesis.cancel();
+});
+$('btnStory').addEventListener('click',()=>{
+  S.story=!S.story;$('btnStory').textContent='📖 Historia: '+(S.story?'ON':'OFF');
+  $('btnStory').classList.toggle('toggled',!S.story);
+});
+$('scrub').addEventListener('input',e=>{
+  const t=(+e.target.value/1000)*(S.sim.tEnd+10)-10;
+  jumpTo(t);
+});
+$('btnAnalysis').addEventListener('click',openAnalysis);
+$('btnSources').addEventListener('click',openSources);
+document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>b.closest('.modal').classList.remove('open')));
+document.querySelectorAll('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open');}));
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='SELECT'||e.target.tagName==='INPUT')return;
+  if($('briefing').classList.contains('open')){
+    if(e.code==='Space'||e.key==='Enter'){e.preventDefault();closeBriefing();}
+    return;
+  }
+  if(e.code==='Space'){e.preventDefault();S.launched?(S.playing?pause():play()):play();}
+  if(e.key==='r'||e.key==='R')resetAll();
+});
+if('speechSynthesis'in window)speechSynthesis.getVoices();
+
+/* ---------- init ---------- */
+setMission(0);
+resizeScene();resizeCharts();resizeMap();resizeMini();
+requestAnimationFrame(loop);
+
+</script>
+</body>
+</html>
